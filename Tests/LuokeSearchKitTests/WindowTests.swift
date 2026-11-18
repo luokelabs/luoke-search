@@ -303,7 +303,12 @@ extension ReadsPictures {
             let listed = try #require((agent.request("resources/list")["result"] as? [String: Any])?["resources"]
                                       as? [[String: Any]])
             #expect(Set(listed.compactMap { $0["uri"] as? String })
-                    == [AgentTools.outboxURI, "outbox", "summary", "permissions", "page/overview"])
+                    == [AgentTools.outboxURI, "outbox", "summary", "permissions", "page/overview", "data/recent",
+                        "data/scope", "data/permissions", "data/index"])
+            // The manifest names each `data/…` it gives: the agent builds the app page only from those listed.
+            #expect(AgentTools.manifestCapabilities["data"] as? [String] == AgentTools.dataResources)
+            #expect(Set(AgentTools.dataResources.map { "data/" + $0 })
+                    == Set(listed.compactMap { $0["uri"] as? String }.filter { $0.hasPrefix("data/") }))
             // The outbox under both ids, the same.
             let relative = try #require(try Self.read(agent, "outbox") as? [String: Any])
             let full = try #require(try Self.read(agent, AgentTools.outboxURI) as? [String: Any])
@@ -320,13 +325,15 @@ extension ReadsPictures {
             var settings = Settings()
             settings.folders = [agent.library.root]
             try settings.save(agent.directory)
-            // Chosen, the first pass not noted yet: never "0 indexed".
-            #expect((agent.service.summary()["text"] as? String)?.hasPrefix("正在建索引：已读 ") == true)
-            try agent.service.noteFirstPassIfDone()
+            // Everything read: a status, no counts (design rule §18.1, item 2).
             let done = agent.service.summary()
-            let text = try #require(done["text"] as? String)
-            #expect(text.hasPrefix("已索引 ") && text.hasSuffix("个文件"), "\(text)")
+            #expect(done["text"] as? String == "都建好了")
             #expect(done["count"] as? Int == 0)   // index-ready only tells
+            // A file found and not read yet.
+            try agent.library.scratch.write("files/notes/樱花.md", "# 樱花\n京都的樱花季在四月初。")
+            _ = try agent.library.indexer.sync([agent.library.root])
+            #expect(agent.service.summary()["text"] as? String == "在建索引")
+            try agent.library.indexer.readPending()
             // A chosen folder macOS won't let it read: one thing waits for the user.
             let locked = agent.library.scratch.path + "/locked"
             try FileManager.default.createDirectory(atPath: locked, withIntermediateDirectories: true)
@@ -336,7 +343,7 @@ extension ReadsPictures {
             try settings.save(agent.directory)
             let waiting = agent.service.summary()
             #expect(waiting["count"] as? Int == 1)
-            #expect((waiting["text"] as? String)?.hasSuffix("，1 件要你处理") == true)
+            #expect(waiting["text"] as? String == "都建好了，有事要你处理")
             // Put down: no longer waiting.
             let number = try #require(ToolState.load(agent.directory).folderItems[locked])
             _ = agent.call("outbox_ack", ["id": SearchService.folderID(locked, number), "state": "dismissed"])
@@ -354,15 +361,21 @@ extension ReadsPictures {
             settings.photos = true
             try settings.save(agent.directory)
             try agent.service.noteFirstPassIfDone()
-            #expect((agent.service.summary()["text"] as? String)?.hasSuffix("个文件和照片") == true)
-            photos.access = .denied   // on, but not read
-            #expect((agent.service.summary()["text"] as? String)?.contains("和照片") == false)
+            #expect(agent.service.summary()["text"] as? String == "都建好了")
+            photos.access = .denied   // on, but not read: the files still are
+            #expect(agent.service.summary()["text"] as? String == "都建好了，有事要你处理")
             // Only photos, not read: nothing is being indexed, not "已读 0 个".
             settings.folders = []
             try settings.save(agent.directory)
-            #expect(agent.service.summary()["text"] as? String == "读不了照片，1 件要你处理")
+            #expect(agent.service.summary()["text"] as? String == "读不了照片，有事要你处理")
             photos.access = .notAsked
-            #expect(agent.service.summary()["text"] as? String == "要你允许读照片，1 件要你处理")
+            #expect(agent.service.summary()["text"] as? String == "要你允许读照片，有事要你处理")
+            // Files off too, photos off: nothing is read at all.
+            settings.folders = [agent.library.root]
+            settings.files = false
+            settings.photos = false
+            try settings.save(agent.directory)
+            #expect(agent.service.summary()["text"] as? String == "没在读文件和照片")
         }
 
         @Test func permissionStatesAsMacOSHasThem() throws {
@@ -399,6 +412,9 @@ extension ReadsPictures {
             #expect(Self.surface(items.first) == SearchService.photosSurface(number))
             #expect(items.first?["permission"] as? String == "photos" && items.first?["urgency"] as? String == "low")
             #expect((items.first?["title"] as? String)?.contains("要你允许") == true)
+            let asked = try #require(items.first?["data"] as? [String: Any])
+            #expect(asked["type"] as? String == "needs-access" && asked["what"] as? String == "photos"
+                    && asked["refused"] as? Bool == false && asked["pane"] as? String == "photos")
             let card = String(decoding: try JSONSerialization.data(withJSONObject: items.first?["card"] ?? []), as: UTF8.self)
             #expect(card.contains("允许") && card.contains("agent.dismiss"))
             #expect(!card.contains("search_request_access") && !card.contains("继续"))

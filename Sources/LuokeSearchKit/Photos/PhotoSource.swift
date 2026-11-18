@@ -15,9 +15,11 @@ public struct PhotoAsset: Sendable, Equatable {
     public let height: Int
     /// The name it was imported under ("IMG_1001.HEIC"), if Photos knows it.
     public let filename: String?
+    /// A video's length in seconds, as the library knows it (its original needn't be on this Mac).
+    public let duration: Double?
 
     public init(id: String, isVideo: Bool, created: Double?, modified: Double, width: Int, height: Int,
-                filename: String?) {
+                filename: String?, duration: Double? = nil) {
         self.id = id
         self.isVideo = isVideo
         self.created = created
@@ -25,6 +27,7 @@ public struct PhotoAsset: Sendable, Equatable {
         self.width = width
         self.height = height
         self.filename = filename
+        self.duration = duration
     }
 }
 
@@ -157,7 +160,8 @@ public struct SystemPhotos: PhotoSource {
                    created: asset.creationDate?.timeIntervalSince1970,
                    modified: (asset.modificationDate ?? asset.creationDate ?? .distantPast).timeIntervalSince1970,
                    width: asset.pixelWidth, height: asset.pixelHeight,
-                   filename: name ? PHAssetResource.assetResources(for: asset).first?.originalFilename : nil)
+                   filename: name ? PHAssetResource.assetResources(for: asset).first?.originalFilename : nil,
+                   duration: asset.mediaType == .video ? asset.duration : nil)
     }
 
     public func asset(_ id: String) -> PhotoAsset? {

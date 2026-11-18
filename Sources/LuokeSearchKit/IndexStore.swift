@@ -106,11 +106,11 @@ public final class IndexStore {
                     mtime REAL NOT NULL DEFAULT 0,
                     inode INTEGER NOT NULL DEFAULT 0,
                     device INTEGER NOT NULL DEFAULT 0,
-                    taken REAL,                     -- when it was made, if the file says; else mtime is its time
+                    taken REAL,                     -- when it was made if the file says; else mtime is its time
                     title TEXT,
                     state TEXT NOT NULL DEFAULT 'pending',   -- pending | partial | done | failed | skipped
                     detail TEXT,                    -- why it failed or was skipped
-                    info TEXT,                      -- JSON: pages, slides, duration, pixels…
+                    info TEXT,                      -- JSON: pages / slides / duration / pixels…
                     reader INTEGER NOT NULL DEFAULT -1,      -- Reader.versions[kind] that read it
                     read_at REAL,
                     queued_at REAL,                 -- when it last started waiting: new changes are read first
@@ -122,11 +122,11 @@ public final class IndexStore {
                     id INTEGER PRIMARY KEY,
                     item INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
                     kind TEXT NOT NULL,             -- SegmentKind
-                    loc REAL,                       -- chunk / slide / sheet / page number, or seconds
+                    loc REAL,                       -- chunk / slide / sheet / page number or seconds
                     loc_end REAL,
                     modality TEXT,                  -- the vector's: text | image | audio; NULL: none wanted
-                    vec BLOB,                       -- 768 × float16, L2-normalized
-                    todo TEXT,                      -- Pending, while waiting for luoke-core
+                    vec BLOB,                       -- 768 × float16; L2-normalized
+                    todo TEXT,                      -- Pending while it waits for luoke-core
                     tries INTEGER NOT NULL DEFAULT 0,  -- picture or sound inputs that failed for now
                     vec_seq INTEGER                 -- vector_generation when `vec` was stored; NULL: no vector
                 );
@@ -141,6 +141,9 @@ public final class IndexStore {
                 CREATE VIRTUAL TABLE fts USING fts5(name, body, original UNINDEXED, tokenize = "\(Self.tokenizer)");
                 CREATE VIRTUAL TABLE fts_tri USING fts5(name, body, tokenize = 'trigram');
                 """) }
+            // Columns are only ever added. To remove one, build the table anew: never `DROP COLUMN`. SQLite 3.51
+            // (macOS 26.4) cuts a dropped last column back to the nearest comma, one in a `--` comment included,
+            // and leaves a table it can't read back. That's also why the comments in the tables above have no commas.
             // Schema 2 → 3: when an item started waiting.
             if version == 2 {
                 try db.execute("ALTER TABLE items ADD COLUMN queued_at REAL")
@@ -238,6 +241,13 @@ public final class IndexStore {
                          [.text(prefix), .text(prefix + "\u{10FFFF}")]) { out.append(Self.item($0)) }
         }
         return out
+    }
+
+    /// Whether any of the folders' files under `folder` is known: a folder never walked has none.
+    public func hasItems(under folder: String) throws -> Bool {
+        let prefix = folder.hasSuffix("/") ? folder : folder + "/"
+        return try db.scalarInt("SELECT EXISTS(SELECT 1 FROM items WHERE source = 'file' AND path >= ? AND path < ?)",
+                                [.text(prefix), .text(prefix + "\u{10FFFF}")]) == 1
     }
 
     /// A new item, waiting to be read. Its name is searchable right away.
@@ -387,9 +397,28 @@ public final class IndexStore {
     }
 
     /// Whether `pending` would list anything, without listing or sorting them (`Resident.paused`, on every status).
-    public func hasPending(photos: Bool = true) throws -> Bool {
+    public func hasPending(photos: Bool = true, files: Bool = true) throws -> Bool {
         try db.scalarInt("SELECT EXISTS(SELECT 1 FROM items WHERE state = 'pending' AND detail IS NOT ?"
-                         + (photos ? "" : " AND source = 'file'") + ")", [.text(Self.notHere)]) == 1
+                         + Self.sourceFilter(photos: photos, files: files) + ")", [.text(Self.notHere)]) == 1
+    }
+
+    /// How many `pending` would list in all (no limit), for the page's progress.
+    public func pendingCount(photos: Bool = true, files: Bool = true) throws -> Int {
+        Int(try db.scalarInt("SELECT COUNT(*) FROM items WHERE state = 'pending' AND detail IS NOT ?"
+                             + Self.sourceFilter(photos: photos, files: files), [.text(Self.notHere)]))
+    }
+
+    /// How many have been read through once (a long file's start counts) among the sources read now, for the page's
+    /// progress: the same sources as `pendingCount`.
+    public func readCount(photos: Bool = true, files: Bool = true) throws -> Int {
+        Int(try db.scalarInt("SELECT COUNT(*) FROM items WHERE state IN ('done', 'partial')"
+                             + Self.sourceFilter(photos: photos, files: files)))
+    }
+
+    /// Only the sources to read now: the Photos library's items when there's a library at hand, the folders' files
+    /// while files are on (`Settings.files`).
+    static func sourceFilter(photos: Bool, files: Bool) -> String {
+        (photos ? "" : " AND source = 'file'") + (files ? "" : " AND source != 'file'")
     }
 
     /// Items waiting to be read: the kinds people look for most first (screenshots, pictures, PDFs, documents, then
@@ -398,7 +427,7 @@ public final class IndexStore {
     /// `photos`: include items from the Photos library (only when there's a library to read them from).
     /// Those set aside while their files aren't on this Mac (`setAside`) aren't among them.
     /// `first`: files in these folders, or changed since then, before all the rest (`Indexer.readFirst`).
-    public func pending(limit: Int, latestFirst: Bool = false, photos: Bool = true,
+    public func pending(limit: Int, latestFirst: Bool = false, photos: Bool = true, files: Bool = true,
                         first: Indexer.ReadFirst = .init()) throws -> [ItemRecord] {
         var out: [ItemRecord] = []
         // Compared as text, not LIKE: a folder's name may hold % or _.
@@ -416,7 +445,7 @@ public final class IndexStore {
         values.append(.int(Int64(limit)))
         try db.query("""
             SELECT \(Self.itemColumns) FROM items
-            WHERE state = 'pending' AND detail IS NOT ?\(photos ? "" : " AND source = 'file'")
+            WHERE state = 'pending' AND detail IS NOT ?\(Self.sourceFilter(photos: photos, files: files))
             ORDER BY \(latestFirst ? "coalesce(queued_at, 0) DESC," : "") \(firstOrder)CASE kind WHEN 'screenshot' THEN 0 WHEN 'image' THEN 1 WHEN 'photo' THEN 1 WHEN 'pdf' THEN 2
                      WHEN 'doc' THEN 3 WHEN 'audio' THEN 4 ELSE 5 END, mtime DESC
             LIMIT ?

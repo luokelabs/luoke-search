@@ -17,7 +17,7 @@ public struct CommandArguments {
 
     public static let valued: Set<String> = ["--index", "--exclude", "--kind", "-n", "--since", "--until", "--testbed",
                                              "--add-folder", "--remove-folder", "--skip-folder", "--photos",
-                                             "--on-battery", "--socket", "--sample", "--originals", "--scoring", "--transcripts",
+                                             "--on-battery", "--files", "--index-mode", "--socket", "--sample", "--originals", "--scoring", "--transcripts",
                                              "--parent-pid"]
 
     public init(_ arguments: ArraySlice<String>) throws {

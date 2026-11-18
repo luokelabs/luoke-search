@@ -143,7 +143,9 @@ public struct Crawler {
     }
 
     /// `isRoot`: a folder the user chose; `chosen`: all the folders the user chose, in this walk. Those are never
-    /// taken for a dataset, whatever they hold, also when walked as part of another (review D-10).
+    /// taken for a dataset, whatever they hold (review D-10), and one inside another is walked only as itself: a folder
+    /// picked inside the home folder isn't read twice, and is read by its own rules (one the home folder's walk skips,
+    /// a code project, music, is walked all the same; the user chose it).
     private func walkFolder(_ folder: URL, inProject: Bool, isRoot: Bool = false, chosen: Set<String> = [],
                             into result: inout Result) {
         if result.stopped || shouldStop() {
@@ -169,6 +171,8 @@ public struct Crawler {
                         if !entry.lastPathComponent.hasPrefix(".") { result.skipped["package", default: 0] += 1 }
                         return
                     }
+                    // Another folder the user chose, inside this one: walked as its own (once, by its own rules).
+                    if chosen.contains(entry.path) { return }
                     if let reason = Rules.skipReason(folder: entry, home: home, excluded: excludedFolders) {
                         if reason != "hidden folder" { result.skipped[reason, default: 0] += 1 }
                         return

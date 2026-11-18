@@ -42,6 +42,12 @@ public struct Hit: Codable, Sendable, Equatable {
     /// Answers the question for sure on its own, not by its place in the list (`Searcher.isStrong`): the query's
     /// words all in its name, or close in meaning.
     public var strong: Bool
+    /// Why it matches, as a code for the window (the sentence is `why`).
+    public var reason: Reason = .content
+    /// Where the query's words are in `snippet` and in `title`, as shown (credentials masked, cut): each
+    /// `[start, length]` in UTF-16 units, in order. Empty when none are (found by meaning, a listing).
+    public var ranges: [[Int]] = []
+    public var titleRanges: [[Int]] = []
     /// What the score is made of, for measuring a refusal threshold (`luoke-search eval --refusal`); not sent.
     public var signals: Signals? = nil
 
@@ -58,8 +64,17 @@ public struct Hit: Codable, Sendable, Equatable {
         public var nameShare: Double = 0
     }
 
+    /// `filename`: the words are in its name or its folder's; `content`: in what's inside; `photo_text`: in text read
+    /// off a picture (a photo, a screenshot, a scanned page); `meaning`: close in meaning; `filter`: no words, listed
+    /// by time or kind only.
+    public enum Reason: String, Codable, Sendable {
+        case filename, content, meaning, filter
+        case photoText = "photo_text"
+    }
+
     enum CodingKeys: String, CodingKey {
-        case id, kind, title, path, `where`, date, snippet, why, score, strong
+        case id, kind, title, path, `where`, date, snippet, why, score, strong, reason, ranges
+        case titleRanges = "title_ranges"
     }
 }
 

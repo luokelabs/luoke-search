@@ -270,6 +270,7 @@ extension ReadsPictures {
                     == [SearchService.photosID(ToolState.load(agent.directory).photosItem)])
             #expect(outbox.first?["card"] != nil)
             #expect(outbox.first?["permission"] as? String == "photos" && outbox.first?["urgency"] as? String == "low")
+            #expect((outbox.first?["data"] as? [String: Any])?["refused"] as? Bool == true)
             // Not allowed: can't be read, not gone (luoke-search#46, defect 6). Allowed again and deleted from the
             // library: stale.
             let unread = agent.call("search_open", ["id": id], tapped: "q-1")

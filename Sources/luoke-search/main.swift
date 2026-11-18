@@ -22,7 +22,8 @@ let usage = """
                                             --timing：每题搜索的用时（p50 / p90 / 最长，打在 stderr）
       luoke-search open <结果编号> [--reveal]
       luoke-search settings [--add-folder 文件夹]... [--remove-folder 文件夹]... [--skip-folder 文件夹]...
-                            [--photos on|off] [--on-battery on|off] [--json]
+                            [--photos on|off] [--on-battery on|off] [--files on|off]
+                            [--index-mode auto|manual] [--json]
       luoke-search mcp                      在标准输入输出上提供 MCP（任何 MCP 客户端都能接）
       luoke-search serve [--socket 路径] [--no-watch] [--resident] [--parent-pid 进程号]
                                             在 <数据目录>/run/agent.sock 上给螺壳提供 MCP，并跟着文件夹的变化更新索引
@@ -78,8 +79,11 @@ func index(_ arguments: Arguments) throws {
     if arguments.flags.contains("--job") { try job(arguments) }
     let directory = try arguments.dataDirectory()
     guard let settings = Settings.read(directory) else { throw Failure(Settings.unreadable) }
-    let folders = arguments.positional.isEmpty ? settings.searched(restricted: arguments.shipped) : arguments.positional
+    let folders = arguments.positional.isEmpty ? settings.walked(restricted: arguments.shipped) : arguments.positional
     guard !folders.isEmpty else {
+        if arguments.positional.isEmpty, !settings.files {
+            throw Failure("「文件」开关关着（luoke-search settings --files on 打开），不读文件夹")
+        }
         throw Failure("还没选要搜的文件夹：给出文件夹，或者先 luoke-search settings --add-folder <文件夹>")
     }
     let store = try IndexStore(directory: directory)

@@ -49,6 +49,11 @@ public final class VectorFiller {
     var next: (MediaInputs.Source) -> MediaInputs.Outcome? = { $0.next() }
     /// Items whose waiting pictures and sound are looked up at once.
     public var mediaItemsPerRound = 8
+    /// Make pictures' and sound's vectors at all: they're made from the file, so off is reading nothing (manual mode
+    /// between 「立即索引」 runs). Text vectors come from what the index holds and go on.
+    public var media = true
+    /// The folders' files too (`Settings.files`): off, only the Photos library's pictures and sound.
+    public var files = true
     /// The most bytes of pictures or sound one request carries.
     public var maxRequestBytes = 32 << 20
     /// Sleeping `seconds`, a little at a time, ending early when asked to stop; swapped out in tests.
@@ -208,6 +213,7 @@ public final class VectorFiller {
     /// Items are gone through once a run, in order (review B-20).
     private func fillMedia(_ task: inout HubTask, _ pacer: inout Pacer, _ report: inout Report,
                            _ shouldStop: () -> Bool) {
+        guard media else { return }
         var after: Int64 = 0
         var pictures: [MediaInputs.Made] = [], sound: [MediaInputs.Made] = []
         func bytes(_ inputs: [MediaInputs.Made]) -> Int {
@@ -228,7 +234,7 @@ public final class VectorFiller {
                 // Nothing this tier takes, a Photos item with no library here, a file not on this Mac now (its drive
                 // unplugged, its contents only in iCloud: `MediaInputs.Source`): nothing is made, nothing counted.
                 if wanted.isEmpty || (PhotoPath.id(item.path) != nil ? photos == nil
-                                      : !MediaInputs.isHere(item.path, isDataless: isDataless)) { continue }
+                                      : !files || !MediaInputs.isHere(item.path, isDataless: isDataless)) { continue }
                 // Making them ended the process twice before with nothing written down (a crash, the system taking
                 // its memory), as reading gives up after two (`Indexer.maxAttempts`): its pictures and sound get no
                 // vectors; one waiting to be read again is passed over until it is. Otherwise counted from here until

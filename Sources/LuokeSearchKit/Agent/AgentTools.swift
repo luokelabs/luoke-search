@@ -7,6 +7,9 @@ import Foundation
 public enum AgentTools {
     public static let outboxURI = "luoke://luoke-search/outbox"
 
+    /// The app page's raw data, each read as `data/<name>`.
+    public static let dataResources = ["recent", "scope", "permissions", "index"]
+
     /// For the accessory manifest (`Contents/Resources/luoke-accessory.json`).
     public static var manifestCapabilities: [String: Any] { [
         "protocol": 1,
@@ -22,6 +25,9 @@ public enum AgentTools {
         ],
         "service": ["summary": true, "pages": [["id": SearchService.overviewPage, "title": "概览"]],
                     "ask": ["search": "search_query"]],
+        // The raw data the agent draws the search app page from (`data/<name>`, top-level ADR 0028): listed here, the
+        // agent builds the page itself; without it, it reads `page/overview` as before.
+        "data": dataResources,
         "permissions": [
             ["id": "photos", "kind": "system", "owner": "luoke", "tcc": "Photos", "title": "照片图库",
              "facts": ["仅在开启照片搜索时读取", "只读，不修改图库", "不从 iCloud 下载",
@@ -72,7 +78,8 @@ public enum AgentTools {
                 "since": ["type": "string", "description": "ISO 8601 日期或时间：条目的时间不早于它（拍摄时间，没有就按修改时间）"],
                 "until": ["type": "string", "description": "ISO 8601 日期或时间：不晚于它"],
                 "limit": ["type": "integer", "minimum": 1, "maximum": 50, "description": "最多几条，默认 10"],
-            ] as [String: Any]]) { arguments, _ in
+                "remember": ["type": "boolean", "description": "记进「最近搜过的」（data/recent）：只在用户在窗口的搜索框里搜时带 true，并带上用户的操作（ai.luoke/user-action）"],
+            ] as [String: Any]]) { arguments, meta in
                 // The window's global search may give only a time (§1b): no words, or none at all, is fine then.
                 let given = arguments["query"] ?? NSNull()
                 guard given is NSNull || given is String else { throw ToolFailure("invalid", "要搜什么？") }
@@ -90,8 +97,13 @@ public enum AgentTools {
                     throw ToolFailure("invalid", "要搜什么？")
                 }
                 let answer = try service.search(query, options: options)
+                // Written down only for the user's own search (the search box sends the user's action with it): the
+                // model searching on its own says nothing the user typed.
+                if arguments["remember"] as? Bool == true, meta[MCPServer.userAction] != nil { service.remember(query) }
                 var structured = try json(answer)
-                structured["hits"] = try answer.hits.map { try windowHit($0) }
+                structured["hits"] = try answer.hits.map {
+                    try windowHit($0, duration: duration($0, in: service.store))
+                }
                 // Nothing found: which folders were looked in, on the card and for the model (it may offer to add one).
                 let searched = answer.hits.isEmpty ? service.searchedNote(sources: options.sources) : nil
                 structured["card"] = Cards.results(answer, query: query, searched: searched,
@@ -124,7 +136,9 @@ public enum AgentTools {
                     throw ToolFailure("stale", "这条结果已经不在索引里了。")
                 }
                 var structured = try json(answer)
-                structured["hits"] = try answer.hits.map { try windowHit($0) }
+                structured["hits"] = try answer.hits.map {
+                    try windowHit($0, duration: duration($0, in: service.store))
+                }
                 structured["card"] = Cards.results(answer, query: "",
                                                    surfaceID: "q-" + UUID().uuidString.prefix(8).lowercased())
                 // The same shape as a search's: the window redraws its list, the row under it included.
@@ -205,12 +219,19 @@ public enum AgentTools {
         server.add(MCPServer.Tool(
             name: "search_settings_apply", title: "改螺壳搜索的设置",
             description: "执行 search_settings 出的方案（或 outbox 里\"还没选要搜的地方\"那张卡片上的）。只在用户在卡片上点了以后调。"
-                + "不带 plan_id、带 photos、folder、skip、unskip 或 disk：螺壳搜索页面上的开关、「不搜了」「跳过」「不跳过了」「也搜这块盘」，只在用户在页面上点了以后调；"
+                + "不带 plan_id、带 photos、files、mode、index_now、add_folder、remove_folder（旧名 folder）、skip、unskip、disk 或 clear_recent："
+                + "螺壳搜索页面上的开关、自动或手动、「立即索引」「添加」「不搜了」「跳过」「不跳过了」「也搜这块盘」「清除最近搜过的」，只在用户在页面上点了以后调，一次一个；"
                 + "用户在对话里要改设置，用 search_settings。",
             schema: ["type": "object", "properties": [
                 "plan_id": ["type": "string"],
                 "photos": ["type": "boolean", "description": "页面上的开关：搜不搜照片图库"],
-                "folder": ["type": "string", "description": "页面上的「不搜了」：按钮带的文件夹编号"],
+                "files": ["type": "boolean", "description": "页面上的开关：读不读文件夹里的文件"],
+                "mode": ["type": "string", "enum": Settings.IndexMode.allCases.map(\.rawValue), "description": "页面上的自动、手动：什么时候建索引"],
+                "index_now": ["type": "boolean", "description": "页面上的「立即索引」（带 true）"],
+                "add_folder": ["type": "boolean", "description": "页面上的「添加」（带 true）：螺壳打开选文件夹的窗口"],
+                "clear_recent": ["type": "boolean", "description": "页面上的「清除」最近搜过的（带 true）"],
+                "remove_folder": ["type": "string", "description": "页面上的「不搜了」：按钮带的文件夹或盘的编号（data/scope 的 id）"],
+                "folder": ["type": "string", "description": "同 remove_folder（旧名）"],
                 "skip": ["type": "string", "description": "页面上的「跳过」：按钮带的文件夹编号"],
                 "unskip": ["type": "string", "description": "页面上的「不跳过了」：按钮带的文件夹编号"],
                 "disk": ["type": "string", "description": "页面上的「也搜这块盘」：按钮带的盘的编号"],
@@ -218,9 +239,14 @@ public enum AgentTools {
                            "description": "卡片上勾选框的值（只有带勾选框的方案才有）"],
             ] as [String: Any]],
             readOnly: false) { arguments, meta in
-                let taps = ["photos", "folder", "skip", "unskip", "disk"].filter { arguments[$0] != nil }
+                let taps = Self.pageTaps.filter { arguments[$0] != nil }
                 if arguments["plan_id"] == nil, taps.count > 1 {
                     throw ToolFailure("invalid", "页面上一次只点一个。")
+                }
+                if arguments["plan_id"] == nil, let tap = taps.first,
+                   let done = try pageTap(tap, arguments, service,
+                                          (meta[MCPServer.userAction] as? [String: Any])?["surfaceId"] as? String) {
+                    return (done, ["done": true])
                 }
                 for key in ["skip", "unskip", "disk"] where arguments["plan_id"] == nil && arguments[key] != nil {
                     guard let id = arguments[key] as? String, !id.isEmpty, id.utf8.count <= 64 else {
@@ -238,7 +264,7 @@ public enum AgentTools {
                     let surface = (meta[MCPServer.userAction] as? [String: Any])?["surfaceId"] as? String
                     return (try service.flipPhotos(on, surfaceID: surface), ["done": true])
                 }
-                if arguments["plan_id"] == nil, let given = arguments["folder"] {
+                if arguments["plan_id"] == nil, let given = arguments["remove_folder"] ?? arguments["folder"] {
                     guard let folder = given as? String, !folder.isEmpty, folder.utf8.count <= 64 else {
                         throw ToolFailure("invalid", "要不搜哪个文件夹？")
                     }
@@ -292,8 +318,46 @@ public enum AgentTools {
         server.add(MCPServer.Resource(uri: "summary", name: "概况") { service.summary() })
         server.add(MCPServer.Resource(uri: "permissions", name: "权限的状态") { service.permissionStates() })
         server.add(MCPServer.Resource(uri: "page/" + SearchService.overviewPage, name: "概览") { try service.overview() })
+        // The search app page's raw data (top-level ADR 0028): JSON, drawn by the window.
+        server.add(MCPServer.Resource(uri: "data/recent", name: "最近搜过的") { service.recentData() })
+        server.add(MCPServer.Resource(uri: "data/scope", name: "检索范围") { service.scopeData() })
+        server.add(MCPServer.Resource(uri: "data/permissions", name: "文件和照片的开关") { service.permissionsData() })
+        server.add(MCPServer.Resource(uri: "data/index", name: "建立索引") { try service.indexData() })
         server.add(MCPServer.Blobs(prefix: SearchService.thumbPrefix, mimeType: "image/jpeg") { service.findThumb($0) })
         return server
+    }
+
+    /// What a tap on the base page or the search app page may carry (`search_settings_apply` without a plan): one a call.
+    static let pageTaps = ["photos", "files", "mode", "index_now", "add_folder", "clear_recent", "remove_folder", "folder",
+                           "skip", "unskip", "disk"]
+
+    /// The app page's own taps (switches, mode, buttons that carry `true`); nil for the ones handled where they were.
+    static func pageTap(_ tap: String, _ arguments: [String: Any], _ service: SearchService, _ surface: String?) throws
+        -> String? {
+        func pressed() throws {
+            guard arguments[tap] as? Bool == true else { throw ToolFailure("invalid", "页面上点的是哪一个？") }
+        }
+        switch tap {
+        case "files":
+            guard let on = arguments[tap] as? Bool else { throw ToolFailure("invalid", "文件的开关要是真或假。") }
+            return try service.flipFiles(on, surfaceID: surface)
+        case "mode":
+            guard let mode = (arguments[tap] as? String).flatMap(Settings.IndexMode.init(rawValue:)) else {
+                throw ToolFailure("invalid", "要自动还是手动？")
+            }
+            return try service.setIndexMode(mode, surfaceID: surface)
+        case "index_now":
+            try pressed()
+            return try service.indexNow(surfaceID: surface)
+        case "add_folder":
+            try pressed()
+            return try service.addFolder(surfaceID: surface)
+        case "clear_recent":
+            try pressed()
+            return try service.clearRecent(surfaceID: surface)
+        default:
+            return nil
+        }
     }
 
     /// The window's kind for a table (`Rules.isSheet`): not one of `ItemKind`, so not a filter of `search_query`.
@@ -303,7 +367,7 @@ public enum AgentTools {
     /// window's filter), its kind as the user calls it, a line of where in it, its thumbnail if it has one, and its
     /// buttons: opening it and showing it in Finder only. A hit's button answers in one sentence (agent tool protocol
     /// §1b), so 「找相似的」, which answers with new results, isn't one.
-    static func windowHit(_ hit: Hit) throws -> [String: Any] {
+    static func windowHit(_ hit: Hit, duration: Double? = nil) throws -> [String: Any] {
         var shaped = try json(hit)
         shaped["source"] = hit.path == nil ? "photos" : "files"
         // What kind it is, as the user calls it ("截图"): the window can't tell from `kind`, and shows it where the
@@ -315,10 +379,24 @@ public enum AgentTools {
         }
         if let line = hit.where.flatMap(Cards.place) { shaped["line"] = line }
         if let thumb = SearchService.thumbID(hit) { shaped["thumb"] = thumb }
+        // How long a video or a recording is, in seconds: the window writes it on its picture ("1:23").
+        if let duration { shaped["duration"] = duration }
+        // How much it answers the question: `low` ones the window may fold away (`strong`, by another name).
+        shaped["relevance"] = hit.strong ? "high" : "low"
         shaped["actions"] = Cards.openings(hit).enumerated().map { index, opening in
             ["name": "search_open", "title": opening.label, "args": opening.args, "primary": index == 0]
         }
         return shaped
+    }
+
+    /// A video's or a recording's length in seconds, as it was read (`info.duration`); nil for anything else, or
+    /// one not read yet (a Photos video only in iCloud has the library's own).
+    static func duration(_ hit: Hit, in store: IndexStore) -> Double? {
+        guard hit.kind == .video || hit.kind == .audio,
+              let item = hit.id.split(separator: "#").first.flatMap({ Int64($0) }),
+              let text = try? store.info(of: item)["duration"], let seconds = Double(text), seconds.isFinite,
+              seconds > 0 else { return nil }
+        return seconds
     }
 
     /// A few lines of plain text for the answer's `content`: what was found, where.

@@ -3,7 +3,7 @@
  "accessory": "luoke-search",
  "bundle_id": "ai.luoke.search",
  "name": "螺壳搜索",
- "version": "0.1.21",
+ "version": "0.1.25",
  "type": "app",
  "entry": [],
  "resident": true,
@@ -25,6 +25,7 @@
    {"name": "search_open", "title": "在 Mac 上打开搜到的文件，或在访达中显示", "writes": true}
   ],
   "service": {"summary": true, "pages": [{"id": "overview", "title": "概览"}], "ask": {"search": "search_query"}},
+  "data": ["recent", "scope", "permissions", "index"],
   "permissions": [
    {"id": "photos", "kind": "system", "owner": "luoke", "tcc": "Photos", "title": "照片图库",
     "facts": ["仅在开启照片搜索时读取", "只读，不修改图库", "不从 iCloud 下载", "数据不离开本机"],

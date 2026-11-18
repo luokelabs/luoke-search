@@ -13,6 +13,15 @@ public struct Settings: Codable, Sendable, Equatable {
     /// on battery unless the user lets it run there; `Resident.backlogHeld`), and luoke-search never sends
     /// `allow_battery`, which is for batch work the user started by hand (luoke-search#46, defect 2; 11-01).
     public var onBattery = false
+    /// Read the chosen folders at all (the page's 「文件」 switch). Off: no folder is walked, watched or read, and no file
+    /// is found; what was read stays in the index, so turning it on again reads only what changed.
+    public var files = true
+    /// When to read: as files change (`auto`), or only when the user taps 「立即索引」 (`manual`).
+    public var indexMode = IndexMode.auto
+
+    public enum IndexMode: String, Codable, Sendable, CaseIterable {
+        case auto, manual
+    }
 
     public init() {}
 
@@ -22,6 +31,8 @@ public struct Settings: Codable, Sendable, Equatable {
         case volumes
         case photos
         case onBattery = "on_battery"
+        case files
+        case indexMode = "index_mode"
     }
 
     /// Each key read on its own, missing ones at their defaults: a key added in a later version, or left out when the
@@ -33,6 +44,9 @@ public struct Settings: Codable, Sendable, Equatable {
         volumes = try container.decodeIfPresent([ChosenVolume].self, forKey: .volumes) ?? []
         photos = try container.decodeIfPresent(Bool.self, forKey: .photos) ?? false
         onBattery = try container.decodeIfPresent(Bool.self, forKey: .onBattery) ?? false
+        files = try container.decodeIfPresent(Bool.self, forKey: .files) ?? true
+        // A mode a later version added reads as the default.
+        indexMode = (try? container.decodeIfPresent(IndexMode.self, forKey: .indexMode)) ?? .auto
     }
 
     /// The settings: the defaults when there's no file yet, nil when there's one that can't be read. Whatever acts on
@@ -70,6 +84,13 @@ public struct Settings: Codable, Sendable, Equatable {
         let disks = volumes.isEmpty ? [] : Volumes.roots(volumes, mounted: mounted()).filter { !folders.contains($0) }
         let all = folders + disks
         return restricted ? all.filter { Settings.searchable($0, home: home) } : all
+    }
+
+    /// The folders read now: those `searched`, none while files are off (`files`). What's listed, kept and offered on
+    /// the page is still `searched`.
+    public func walked(restricted: Bool, home: String = NSHomeDirectory(),
+                       mounted: @autoclosure () -> [MountedVolume] = Volumes.external()) -> [String] {
+        files ? searched(restricted: restricted, home: home, mounted: mounted()) : []
     }
 
     /// What a prune keeps: every folder chosen, and each chosen disk where it was and where it's mounted now (one
@@ -185,6 +206,8 @@ public struct SettingsPlan: Codable, Sendable, Equatable {
     public var removeVolumes: [String] = []
     public var photos: Bool?
     public var onBattery: Bool?
+    public var files: Bool?
+    public var indexMode: Settings.IndexMode?
     /// Whether `settings` are still what the plan was made against. One made before building on battery power was
     /// off unless the user turns it on (luoke-search#46, defect 2), with no settings saved, has the old default, on:
     /// while none are saved it still fits, or a card shown before the upgrade would be stale for it (review 11-02).
@@ -210,6 +233,8 @@ public struct SettingsPlan: Codable, Sendable, Equatable {
         case removeVolumes = "remove_volumes"
         case photos
         case onBattery = "on_battery"
+        case files
+        case indexMode = "index_mode"
         case choices
     }
 
@@ -233,12 +258,14 @@ public struct SettingsPlan: Codable, Sendable, Equatable {
         removeVolumes = try container.decodeIfPresent([String].self, forKey: .removeVolumes) ?? []
         photos = try container.decodeIfPresent(Bool.self, forKey: .photos)
         onBattery = try container.decodeIfPresent(Bool.self, forKey: .onBattery)
+        files = try container.decodeIfPresent(Bool.self, forKey: .files)
+        indexMode = try? container.decodeIfPresent(Settings.IndexMode.self, forKey: .indexMode)
         choices = try container.decodeIfPresent([String: Bool].self, forKey: .choices)
     }
 
     public var isEmpty: Bool {
         addFolders.isEmpty && removeFolders.isEmpty && skipFolders.isEmpty && unskipFolders.isEmpty && addVolumes.isEmpty
-            && removeVolumes.isEmpty && photos == nil && onBattery == nil
+            && removeVolumes.isEmpty && photos == nil && onBattery == nil && files == nil && indexMode == nil
     }
 
     static func folderChoice(_ index: Int) -> String { "folder\(index)" }
@@ -268,6 +295,8 @@ public struct SettingsPlan: Codable, Sendable, Equatable {
         out.volumes.removeAll { removeVolumes.contains($0.uuid) }
         if let photos { out.photos = photos }
         if let onBattery { out.onBattery = onBattery }
+        if let files { out.files = files }
+        if let indexMode { out.indexMode = indexMode }
         return out
     }
 }
@@ -296,9 +325,13 @@ public struct ToolState: Codable, Sendable {
     /// The last number given to a folder's item: the time it was needed, or one more than the last (a folder let go
     /// and needing the user again never gets an old one, nor after the state file was lost).
     public var folderItem = 0
+    /// When the user tapped 「立即索引」 and the run it started isn't over yet (`Resident`): read whatever waits, in
+    /// manual mode too, until nothing does. Kept here so a restart goes on with it.
+    public var indexNow: Double?
 
     enum CodingKeys: String, CodingKey {
         case plans, closed
+        case indexNow = "index_now"
         case firstPassDone = "first_pass_done"
         case foldersChosen = "folders_chosen"
         case photosItem = "photos_item"
@@ -328,6 +361,7 @@ public struct ToolState: Codable, Sendable {
         photosNeeded = try container.decodeIfPresent(Bool.self, forKey: .photosNeeded) ?? false
         folderItems = (try? container.decodeIfPresent([String: Int].self, forKey: .folderItems)) ?? [:]
         folderItem = try container.decodeIfPresent(Int.self, forKey: .folderItem) ?? 0
+        indexNow = try container.decodeIfPresent(Double.self, forKey: .indexNow)
     }
 
     public static func load(_ directory: DataDirectory) -> ToolState {
@@ -346,12 +380,16 @@ public struct ToolState: Codable, Sendable {
     /// ships judges them), or folders it won't search would make "0 files indexed" done (luoke-search#46, defect 8).
     public static func noteFirstPassIfDone(_ directory: DataDirectory, store: IndexStore, restricted: Bool,
                                            home: String = NSHomeDirectory()) throws {
-        guard ToolState.load(directory).firstPassDone == nil else { return }
+        let state = ToolState.load(directory)
+        guard state.firstPassDone == nil else { return }
         let settings = Settings.load(directory)
+        // Manual mode between 「立即索引」 runs: nothing is walked, so nothing waiting doesn't mean all was read.
+        guard FirstPass.reads(settings, state) else { return }
         let photos = try settings.photos
             && store.db.scalarInt("SELECT EXISTS(SELECT 1 FROM items WHERE source = 'photos')") == 1
-        guard !settings.searched(restricted: restricted, home: home).isEmpty || photos,
-              try store.counts().waitingToRead == 0 else { return }
+        // Files off: what waits of them isn't read, so doesn't keep the first pass from being done.
+        guard !settings.walked(restricted: restricted, home: home).isEmpty || photos,
+              try !store.hasPending(files: settings.files) else { return }
         try update(directory) { state in
             if state.firstPassDone == nil { state.firstPassDone = Date().timeIntervalSince1970 }
         }

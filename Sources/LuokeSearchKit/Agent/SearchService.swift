@@ -135,6 +135,15 @@ public struct Opener: Sendable {
         _ = send(Data("{\"up\": true}\n".utf8), to: descriptor, wait: 1)
     }
 
+    /// Asks luoke's own program to let the user pick a folder to search (the page's 「添加」): it shows the picker in its
+    /// window and adds what was picked through `luoke-search settings --add-folder`, as at setup. This tool shows no
+    /// window of its own. Nil when this process wasn't given a way to ask (development, the command line).
+    static func pickFolderOnHost(environment: [String: String] = ProcessInfo.processInfo.environment) -> Bool? {
+        guard let given = environment[hostVariable], !given.isEmpty else { return nil }
+        guard let descriptor = Int32(given), isHostChannel(descriptor) else { return false }
+        return send(Data("{\"pick_folder\": true}\n".utf8), to: descriptor, wait: 1)
+    }
+
     /// Whether a descriptor can be the one from luoke's own program: a pipe or socket open for writing. The number
     /// comes from the environment, which a child of this process would inherit without the descriptor: there the
     /// number may be anything, a file the index is in, or the agent's standard output.
@@ -199,6 +208,10 @@ public final class SearchService: @unchecked Sendable {
     var folderAccess = FolderAccess()
     /// The disks plugged in now that the page may offer (`Volumes.external`; swapped in tests).
     var mountedVolumes: () -> [MountedVolume] = Volumes.external
+    /// Where the channel to luoke's own program is named (`Opener.hostVariable`; swapped in tests).
+    var hostEnvironment = ProcessInfo.processInfo.environment
+    /// When luoke's own program was last asked to show the folder picker (`addFolder`, `picking`).
+    var pickAsked: (date: Date, uptime: TimeInterval)?
 
     /// The Photos library this process may read, if any (`SystemPhotos.current`; a fake in tests).
     public let photos: PhotoSource?
@@ -207,9 +220,18 @@ public final class SearchService: @unchecked Sendable {
     /// The window gives each source 10 seconds (§1b, luoke-agent#3), the search itself and the way back included:
     /// half of it for the vector, then words only, saying so. Warm, a question's vector takes about 0.1 s.
     static let meaningTimeout: TimeInterval = 5
-    /// Thumbnails being drawn at most at once, and how long one may take (`thumbTimeout`; shorter in tests).
+    /// Thumbnails being drawn at most at once, reads of them in hand at most (`thumbsInHand`), and how long one may
+    /// wait for a slot and then take to draw (`thumbTimeout`; shorter in tests).
     let thumbSlots = DispatchSemaphore(value: 2)
+    let thumbsInHand = DispatchSemaphore(value: SearchService.thumbsInHand)
     var thumbWait = SearchService.thumbTimeout
+    /// What draws one (`Thumbs.draw`; slow ones in tests).
+    var drawThumb: @Sendable (Target, PhotoSource?) throws -> Data? = { try Thumbs.draw($0, photos: $1) }
+    /// Where a thumbnail not given is told (`ThumbMiss`): the log, as the resident's lines; collected in tests.
+    var thumbLog: @Sendable (String) -> Void = { line in
+        _ = fcntl(STDERR_FILENO, F_SETNOSIGPIPE, 1)
+        try? FileHandle.standardError.write(contentsOf: Data("luoke-search: \(line)\n".utf8))
+    }
     /// Whether a file's contents are only in iCloud (as `Crawler.isDataless`; swapped in tests).
     var isDataless: (stat) -> Bool = { $0.st_flags & Crawler.datalessFlag != 0 }
     /// What holds reading on this Mac now (`Power.held`; swapped in tests).
@@ -253,7 +275,25 @@ public final class SearchService: @unchecked Sendable {
     private func visible(_ options: SearchOptions) -> SearchOptions {
         var options = options
         options.hidesPhotos = judgesAccess && photos?.access == .notAsked
+        // Files turned off: none found, what was read of them kept for when they're turned on again.
+        options.hidesFiles = filesOff()
         return options
+    }
+
+    /// The 「文件」 switch as last read, with the settings file's date then.
+    private var filesSwitch: (date: Date?, off: Bool)?
+    private let filesSwitchLock = NSLock()
+
+    /// Whether the user turned files off (`Settings.files`): the settings file read again only once it changed, not at
+    /// every search.
+    func filesOff() -> Bool {
+        let date = Resident.modified(directory.settingsFile)
+        return filesSwitchLock.withLock {
+            if let known = filesSwitch, known.date == date { return known.off }
+            let off = Settings.read(directory)?.files == false
+            filesSwitch = (date, off)
+            return off
+        }
     }
 
     /// Of these results' items, those `similar` has vectors to go on.
@@ -400,7 +440,7 @@ public final class SearchService: @unchecked Sendable {
         let settings = Settings.load(directory)
         let paused = Resident.paused(store, counts: counts, photos: FirstPass.usable(photos, settings) != nil,
                                      task: listed, background: background, onBattery: settings.onBattery,
-                                     held: machine)
+                                     files: settings.files, held: machine)
         var items: [String: Int] = [:]
         for kind in ItemKind.allCases { items[kind.rawValue] = counts.items[kind.rawValue] ?? 0 }
         return [
@@ -514,6 +554,8 @@ public final class SearchService: @unchecked Sendable {
         public var removeVolumes: [String] = []
         public var photos: Bool?
         public var onBattery: Bool?
+        public var files: Bool?
+        public var indexMode: Settings.IndexMode?
 
         public init() {}
     }
@@ -643,6 +685,14 @@ public final class SearchService: @unchecked Sendable {
             plan.onBattery = onBattery
             lines.append(Self.batteryLine(onBattery))
         }
+        if let files = change.files, files != settings.files {
+            plan.files = files
+            lines.append(Self.filesLine(files))
+        }
+        if let mode = change.indexMode, mode != settings.indexMode {
+            plan.indexMode = mode
+            lines.append(Self.modeLine(mode))
+        }
         if !plan.isEmpty {
             try ToolState.update(directory) { state in
                 state.plans.removeAll { Date().timeIntervalSince1970 - $0.made > 7 * 86_400 }
@@ -668,6 +718,16 @@ public final class SearchService: @unchecked Sendable {
             + plan.removeVolumes.map { uuid in PlanLine("不再搜一块外接盘", path: plan.basis.volumes.first { $0.uuid == uuid }?.path) }
             + (plan.photos.map { [PlanLine($0 ? "也搜「照片」里的照片和视频" : "不再搜「照片」")] } ?? [])
             + (plan.onBattery.map { [Self.batteryLine($0)] } ?? [])
+            + (plan.files.map { [Self.filesLine($0)] } ?? [])
+            + (plan.indexMode.map { [Self.modeLine($0)] } ?? [])
+    }
+
+    static func filesLine(_ on: Bool) -> PlanLine {
+        PlanLine(on ? "读文件夹里的文件" : "不读文件夹里的文件（已读的留在索引里，搜的时候不出来）")
+    }
+
+    static func modeLine(_ mode: Settings.IndexMode) -> PlanLine {
+        PlanLine(mode == .auto ? "有新文件就自动建索引" : "只在点「立即索引」时建索引")
     }
 
     static func batteryLine(_ onBattery: Bool) -> PlanLine {
@@ -921,6 +981,7 @@ public final class SearchService: @unchecked Sendable {
                 "summary": "默认搜\(names)，点「好」就在后台开始建索引，都留在这台 Mac 上；照片图库、外接盘默认不搜。",
                 "card": Cards.setup(planID: plan.id, choices: setupChoices(plan), protected: isProtected(plan),
                                     surfaceID: "s-" + plan.id),
+                "data": setupData(plan),
             ])
         }
         for (folder, number) in folderItems(settings) where !state.closed.contains(Self.folderID(folder, number)) {
@@ -934,6 +995,7 @@ public final class SearchService: @unchecked Sendable {
                 "title": "螺壳搜索读不了「\(name)」",
                 "summary": "要在 系统设置 › 隐私与安全性 › 文件和文件夹 里允许\(LuokeSearch.holder)读取「\(name)」。",
                 "card": Cards.needsAccess(name, pane: "files", surfaceID: Self.folderSurface(folder, number)),
+                "data": ["type": "needs-access", "what": "folder", "pane": "files"].merging(placeData(folder)) { a, _ in a },
             ])
         }
         // Photos on, not allowed. Never asked: nothing here asks; the permission is luoke's, and its own program asks
@@ -950,6 +1012,7 @@ public final class SearchService: @unchecked Sendable {
                     : "你让螺壳搜索也搜照片图库。要在螺壳的「设置 · 权限」里允许读照片。",
                 "card": refused ? Cards.needsAccess("照片", pane: "photos", surfaceID: surface, dismiss: true)
                     : Cards.askForPhotos(surfaceID: surface),
+                "data": ["type": "needs-access", "what": "photos", "pane": "photos", "refused": refused] as [String: Any],
             ])
         }
         if let done = state.firstPassDone, Date().timeIntervalSince1970 - done < 3 * 86_400 {
@@ -969,10 +1032,51 @@ public final class SearchService: @unchecked Sendable {
                     "expires": JSONOutput.date(done + 3 * 86_400), "created": JSONOutput.date(done),
                     "why_now": "第一遍建完了", "title": "螺壳搜索的第一遍索引建好了", "summary": summary,
                     "card": Cards.note("螺壳搜索的第一遍索引建好了", summary, surfaceID: "ready-\(Int(done))"),
+                    "data": ["type": "index-ready", "total": total, "waiting_for_media": counts.waitingForMedia,
+                             "not_on_this_mac": counts.notOnThisMac] as [String: Any],
                 ])
             }
         }
         return ["items": items]
+    }
+
+    // What each outbox item says, as data (top-level ADR 0028: a built-in app gives what kind of thing it is, what it
+    // is about, the numbers, the state and the actions with their arguments; the sentences, labels and button words
+    // are luoke-agent's). Each item carries `data` beside its card and texts, which stay while cores that do not read
+    // `data` are in use. Codes, ids, counts, and names as they are on this Mac; nothing here is a sentence.
+    // docs/窗口接口.md 「outbox 每一件事的 data」 lists the fields.
+
+    /// The usual places as codes (`placeNames` gives Finder's Chinese names).
+    static let placeCodes = ["Desktop": "desktop", "Documents": "documents", "Downloads": "downloads", "Pictures": "pictures",
+                             "Movies": "movies", "Music": "music", "Public": "public"]
+
+    /// A folder for `data`: `place` is a code for the home folder, iCloud Drive and the usual places ("" for any other
+    /// folder), `name` is what the user calls any other folder (`display`: Finder's name, credentials masked; "" when
+    /// `place` says it all, so Finder is not asked about a folder it may not read).
+    func placeData(_ folder: String) -> [String: Any] {
+        switch inHome(folder) {
+        case "": return ["place": "home", "name": ""]
+        case Settings.iCloudDrive, Settings.iCloudDrive + "/com~apple~CloudDocs": return ["place": "icloud", "name": ""]
+        case let inside?:
+            if let code = Self.placeCodes[inside] { return ["place": code, "name": ""] }
+            return ["place": "", "name": display(folder)]
+        case nil: return ["place": "", "name": display(folder)]
+        }
+    }
+
+    /// The `needs-setup` item: its plan (`search_settings_apply` takes `{plan_id, checks: {<key>: bool}}`), the ticks
+    /// in the card's order (each folder by `placeData`, then the Photos library as `photos: true`), and whether macOS
+    /// will ask before the folders are read.
+    func setupData(_ plan: SettingsPlan) -> [String: Any] {
+        var choices: [[String: Any]] = plan.addFolders.indices.map { i in
+            let key = SettingsPlan.folderChoice(i)
+            return ["key": key, "on": plan.choices?[key] ?? true, "photos": false]
+                .merging(placeData(plan.addFolders[i])) { a, _ in a }
+        }
+        if let on = plan.choices?["photos"] {
+            choices.append(["key": "photos", "on": on, "photos": true, "place": "", "name": ""])
+        }
+        return ["type": "needs-setup", "plan": plan.id, "choices": choices, "protected": isProtected(plan)]
     }
 
     /// The same short id for the same text in every run (Swift's hashValue changes from run to run).
@@ -1018,8 +1122,9 @@ public final class SearchService: @unchecked Sendable {
     /// The places whose access the outbox reports: each searched folder, and the folders macOS protects inside one
     /// (the desktop, documents and downloads in a searched home folder, 11-10) that aren't skipped. The walk passes a
     /// folder it can't list over quietly, keeping what was read of it; this is how the user hears of it.
+    /// Files turned off: none (nothing is read, so nothing to ask for).
     func accessTargets(_ settings: Settings) -> [String] {
-        Self.accessTargets(settings.searched(restricted: restrictFolders, home: home, mounted: mountedVolumes()),
+        Self.accessTargets(settings.walked(restricted: restrictFolders, home: home, mounted: mountedVolumes()),
                            skipped: settings.skipFolders, home: home)
     }
 

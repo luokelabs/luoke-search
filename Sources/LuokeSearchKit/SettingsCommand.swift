@@ -10,7 +10,7 @@ import Foundation
 /// still refused or dropped (`CommandArguments.shippedRefusal`).
 public enum SettingsCommand {
     public static let options: Set<String> = ["--index", "--add-folder", "--remove-folder", "--skip-folder", "--photos",
-                                              "--on-battery", "--json"]
+                                              "--on-battery", "--files", "--index-mode", "--json"]
 
     /// Carries out the change typed, if any; returns what to print.
     public static func run(_ arguments: CommandArguments, directory: DataDirectory,
@@ -36,6 +36,13 @@ public enum SettingsCommand {
         change.skipFolders = paths("--skip-folder")
         change.photos = try onOff("--photos")
         change.onBattery = try onOff("--on-battery")
+        change.files = try onOff("--files")
+        if let mode = arguments.value("--index-mode") {
+            guard let parsed = Settings.IndexMode(rawValue: mode) else {
+                throw CommandArguments.Failure("--index-mode 后面写 auto 或 manual")
+            }
+            change.indexMode = parsed
+        }
         var out: [String] = []
         do {
             let (plan, lines) = try service.plan(change)
@@ -56,6 +63,7 @@ public enum SettingsCommand {
         out.append("要搜的文件夹：" + (folders.isEmpty ? "还没选" : folders.joined(separator: "、")))
         if !settings.skipFolders.isEmpty { out.append("跳过：" + settings.skipFolders.joined(separator: "、")) }
         out.append("照片图库：\(settings.photos ? "搜" : "不搜")；用电池时建索引：\(settings.onBattery ? "是" : "否")（连着螺壳时，听螺壳的电池设置）")
+        out.append("文件：\(settings.files ? "读" : "不读")；建索引：\(settings.indexMode == .auto ? "自动" : "手动（点「立即索引」才读）")")
         return out.joined(separator: "\n")
     }
 }

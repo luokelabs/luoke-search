@@ -94,6 +94,8 @@ public final class Indexer {
     /// What's read first in a first pass (11-10, once the whole home folder is searched): files in these folders, and
     /// any changed since this time, ahead of the rest. Empty: the kinds' order alone.
     public var readFirst = ReadFirst()
+    /// Read the folders' files (`Settings.files`): off, only the Photos library's items are.
+    public var files = true
 
     public struct ReadFirst: Sendable, Equatable {
         public var folders: [String] = []
@@ -253,7 +255,8 @@ public final class Indexer {
                             progress: (ItemRecord, Reading) -> Void = { _, _ in }) throws -> Int {
         var count = 0
         while !shouldStop() {
-            let items = try store.pending(limit: batch, latestFirst: latestFirst, photos: photos != nil, first: readFirst)
+            let items = try store.pending(limit: batch, latestFirst: latestFirst, photos: photos != nil, files: files,
+                                          first: readFirst)
             if items.isEmpty { break }
             for item in items {
                 if shouldStop() { return count }
@@ -305,6 +308,7 @@ public final class Indexer {
     @discardableResult
     public func readRest(shouldStop: () -> Bool = { false }, progress: (ItemRecord) -> Void = { _ in }) throws -> Int {
         var steps = 0
+        guard files else { return 0 }   // long files are the folders' files
         // Files not on this Mac to read now (a drive unplugged, contents moved off to iCloud since): left as they are
         // for another run, not read as gone nor downloaded (review D-6).
         var away = Set<Int64>()

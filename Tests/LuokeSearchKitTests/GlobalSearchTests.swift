@@ -29,6 +29,14 @@ final class SlowPhotos: PhotoSource, @unchecked Sendable {
     func watch(_ changed: @escaping @Sendable (PhotoChanges?) -> Void) { base.watch(changed) }
 }
 
+/// Log lines, as a test collects them.
+final class Lines: @unchecked Sendable {
+    private var lines: [String] = []
+    private let lock = NSLock()
+    func add(_ line: String) { lock.withLock { lines.append(line) } }
+    var all: [String] { lock.withLock { lines } }
+}
+
 /// The window's global search (agent tool protocol §1b, luoke-agent#3): the manifest names `search_query`, its hits
 /// come in the window's shape, a time alone lists the newest, and results with a picture have a thumbnail.
 extension ReadsPictures {
@@ -211,6 +219,8 @@ extension ReadsPictures {
                 #expect((agent.request("resources/read", ["uri": uri])["error"] as? [String: Any])?["code"] as? Int
                         == -32002)
             }
+            let lines = Lines()
+            agent.service.thumbLog = { lines.add($0) }
             let item = try Self.item(agent, "扫描/合同.pdf")
             try FileManager.default.removeItem(atPath: agent.library.root + "/扫描/合同.pdf")
             #expect(Self.thumb(agent, "thumb/" + item) == nil)
@@ -218,6 +228,7 @@ extension ReadsPictures {
             let inCloud = "thumb/" + (try Self.item(agent, "图/透明.png"))
             agent.service.isDataless = { _ in true }
             #expect(Self.thumb(agent, inCloud) == nil)
+            #expect(lines.all == ["thumb not given: in iCloud only (image, 0.00 s)"])
             // Not listed with the others: their ids come in the hits.
             let listed = (agent.request("resources/list")["result"] as? [String: Any])?["resources"] as? [[String: Any]]
             #expect(listed?.contains { ($0["uri"] as? String ?? "").hasPrefix("thumb/") } == false)
@@ -241,6 +252,12 @@ extension ReadsPictures {
             // Gone from the library: none.
             photos.change { $0.removeAll { $0.id == "A1" } }
             #expect(Self.thumb(agent, uri) == nil)
+            // A video whose original is only in iCloud: none, and the log says so.
+            let lines = Lines()
+            agent.service.thumbLog = { lines.add($0) }
+            photos.cloudOnly = ["V1"]
+            #expect(Self.thumb(agent, videoURI) == nil)
+            #expect(lines.all.count == 1 && lines.all.first?.hasPrefix("thumb not given: in iCloud only (video, ") == true)
         }
 
         /// The row under the window's results (§1b, "照片还没允许搜"): what the search didn't look in, or only partly,
@@ -451,9 +468,17 @@ extension ReadsPictures {
                 }
                 #expect(photos.started.wait(timeout: .now() + 5) == .success)
             }
-            // Meanwhile the rest is answered at once, and a third gets none rather than a wait.
+            // Meanwhile the rest is answered at once. A third waits for a slot, and gets none when none comes free in
+            // time: said in the log, with the kind and how long, never which.
+            let lines = Lines()
+            agent.service.thumbLog = { lines.add($0) }
             #expect(Self.ask(server, "summary", within: 5).answered)
+            agent.service.thumbWait = 0.3
+            let asked = Date()
             #expect(Self.ask(server, uri, within: 5) == (true, false))
+            #expect(Date().timeIntervalSince(asked) >= 0.25)
+            #expect(lines.all.count == 1 && lines.all.first?.hasPrefix("thumb not given: no free slot (photo, ") == true)
+            agent.service.thumbWait = 30
             // They end with their pictures; their slots are free again.
             photos.go.signal()
             photos.go.signal()
@@ -472,6 +497,93 @@ extension ReadsPictures {
                 if !drawn { Thread.sleep(forTimeInterval: 0.05) }
             }
             #expect(drawn)
+        }
+
+        /// Two slow ones that ran out of time still hold their slots; the pictures asked for after them wait for one
+        /// rather than all coming back blank (a large PDF among a search's results took every picture after it).
+        @Test func picturesAfterSlowOnesWaitForASlot() throws {
+            let agent = try Agent()
+            try agent.library.scratch.write("files/扫描/图纸.pdf", data: Drawn.pdf(textPage: ["图纸"], scannedPage: ["签字"]))
+            _ = try agent.library.index()
+            let pdf = "thumb/" + (try Self.item(agent, "扫描/图纸.pdf"))
+            let shot = "thumb/" + (try Self.item(agent, "app/Screenshot 2026-10-01 at 10.00.00.png"))
+            let started = DispatchSemaphore(value: 0), go = DispatchSemaphore(value: 0), lines = Lines()
+            agent.service.thumbLog = { lines.add($0) }
+            agent.service.drawThumb = { target, photos in
+                if target.kind == .pdf {
+                    started.signal()
+                    go.wait()
+                }
+                return Thumbs.make(target, photos: photos)
+            }
+            let server = agent.server
+            agent.service.thumbWait = 0.3
+            for _ in 0..<2 {
+                #expect(Self.ask(server, pdf, within: 5) == (true, false))
+                #expect(started.wait(timeout: .now() + 5) == .success)
+            }
+            #expect(lines.all.count == 2 && lines.all.allSatisfy { $0.hasPrefix("thumb not given: took too long (pdf, ") })
+            // Both slots still taken. Those asked for now wait, as many as are let wait: one more is answered at once.
+            agent.service.thumbWait = 10
+            let waiting = DispatchGroup(), got = Lines()
+            for _ in 0..<SearchService.thumbsInHand {
+                waiting.enter()
+                onAnotherThread {
+                    if Self.ask(server, shot, within: 15).blob { got.add("blob") }
+                    waiting.leave()
+                }
+            }
+            Thread.sleep(forTimeInterval: 0.5)
+            let asked = Date()
+            #expect(Self.ask(server, shot, within: 5) == (true, false))
+            #expect(Date().timeIntervalSince(asked) < 1)
+            #expect(lines.all.count == 3 && lines.all.last?.hasPrefix("thumb not given: no free slot (screenshot, ") == true)
+            // The slow ones end: those waiting have their pictures.
+            go.signal()
+            go.signal()
+            #expect(waiting.wait(timeout: .now() + 15) == .success)
+            #expect(got.all.count == SearchService.thumbsInHand)
+            #expect(lines.all.count == 3)
+            // One that can't be drawn: said so.
+            agent.service.drawThumb = { _, _ in nil }
+            #expect(Self.ask(server, shot, within: 15) == (true, false))
+            #expect(lines.all.last?.hasPrefix("thumb not given: couldn't draw (screenshot, ") == true)
+            #expect(!lines.all.contains { $0.contains(agent.library.root) || $0.contains("Screenshot") })
+        }
+
+        /// A video's or a recording's length, for the window to write on its picture: from the file as it was read,
+        /// and for a Photos video from the library, so one only in iCloud has it too.
+        @Test func videosAndRecordingsSayHowLong() throws {
+            let agent = try Agent()
+            try agent.library.scratch.write("files/片/三张图.mp4", data: Data(contentsOf: TestMedia.threePictures))
+            try agent.library.scratch.write("files/录音/备忘.m4a", data: Data(contentsOf: TestMedia.memo))
+            _ = try agent.library.index()
+            let video = try #require(try Self.hits(agent.call("search_query", ["kinds": ["video"]])).first)
+            #expect(video["kind"] as? String == "video")
+            #expect((video["duration"] as? Double).map { abs($0 - 18) < 0.2 } == true)
+            let memo = try #require(try Self.hits(agent.call("search_query", ["kinds": ["audio"]])).first)
+            #expect(memo["kind"] as? String == "audio")
+            #expect((memo["duration"] as? Double).map { abs($0 - 9) < 0.2 } == true)
+            // Anything else has none.
+            let doc = try #require(try Self.hits(agent.call("search_query", ["query": "租赁合同"])).first)
+            #expect(doc["duration"] == nil)
+            // A Photos video: the library's length, its film not read (only in iCloud) or read.
+            let away = PhotoAsset(id: "V9", isVideo: true, created: nil, modified: 1, width: 720, height: 720,
+                                  filename: "IMG_9.MOV", duration: 83.4)
+            func record(_ id: String, _ kind: ItemKind) -> ItemRecord {
+                ItemRecord(id: 1, path: "photos:" + id, kind: kind, size: 0, mtime: 1, inode: 0, device: 0,
+                           state: "pending", reader: 0)
+            }
+            let photos = FakePhotos([away])
+            photos.cloudOnly = ["V9"]
+            var read = PhotoIndexing.read(record("V9", .video), source: photos)
+            #expect(read.outcome == .skipped(PhotoIndexing.onlyInICloud) && read.info["duration"] == "83.4")
+            photos.cloudOnly = []
+            read = PhotoIndexing.read(record("V9", .video), source: photos)
+            #expect(read.outcome == .done && read.info["duration"] == "83.4")
+            // A photo has none.
+            read = PhotoIndexing.read(record("A1", .photo), source: FakePhotos([.photo("A1", "IMG_1.HEIC")]))
+            #expect(read.info["duration"] == nil)
         }
 
         @Test func framesFormatsAndLimits() throws {

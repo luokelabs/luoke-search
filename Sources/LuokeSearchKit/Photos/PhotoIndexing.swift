@@ -98,6 +98,10 @@ public enum PhotoIndexing {
         reading.title = asset.filename
         reading.info["width"] = String(asset.width)
         reading.info["height"] = String(asset.height)
+        // The library's own length, kept when the film can't be read here (only in iCloud): the window shows it.
+        if let duration = asset.duration, duration.isFinite, duration > 0 {
+            reading.info["duration"] = String(format: "%.1f", duration)
+        }
         if !asset.isVideo {
             if max(asset.width, asset.height) < Reader.smallestPicture {
                 reading.outcome = .skipped("small image")

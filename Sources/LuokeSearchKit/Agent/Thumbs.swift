@@ -11,8 +11,12 @@ extension SearchService {
     /// The kinds that have one: a picture, a screenshot or a photo itself, a video's frame, a PDF's page. A table
     /// (a `doc` that `Rules.isSheet`) has one too: its first rows.
     static let thumbKinds: Set<ItemKind> = [.image, .screenshot, .photo, .video, .pdf]
-    /// How long a thumbnail may take (`thumbWait`): within the agent's 10 s for reading a resource.
+    /// How long a thumbnail may wait for a slot, and then take to draw (`thumbWait`): both within the agent's 10 s
+    /// for reading a resource.
     static let thumbTimeout: TimeInterval = 2
+    /// Thumbnail reads in hand at once, drawing or waiting for a slot: more are answered at once, so they never
+    /// hold every one of the socket's connections (`AgentSocket.maxConnections`).
+    static let thumbsInHand = 8
     /// The video files AVFoundation opens (an .mkv or a .webm is indexed by its name, but has no frame to show).
     static let playable = Set(AVURLAsset.audiovisualTypes().map(\.rawValue))
 
@@ -55,9 +59,14 @@ extension SearchService {
 
     /// `thumb/<item>`: inside the server's lock, what the item is (from the index); nil when it isn't there any more,
     /// has no picture, or its file's contents are only in iCloud (reading it would download it, as the crawler
-    /// knows). What it gives makes the JPEG outside the lock, at most `thumbSlots` at a time: nil when they're all
-    /// taken (the window shows its placeholder) or it took more than `thumbWait`. One that took too long keeps its
-    /// slot until it ends, so no more threads than that are ever drawing.
+    /// knows). What it gives makes the JPEG outside the lock, at most `thumbSlots` at a time and `thumbsInHand`
+    /// waiting or drawing: it waits up to
+    /// `thumbWait` for a slot, then up to `thumbWait` for the drawing (both within the agent's 10 s); nil when no slot
+    /// came free (the window shows its placeholder) or the drawing took longer. One that took too long keeps its slot
+    /// until it ends, so no more threads than that are ever drawing; the ones after it wait for a slot rather than
+    /// being turned away at once, which left every picture after two slow ones blank.
+    ///
+    /// Each one not given is a line in the log (`ThumbMiss`): why, of what kind, how long it took. Never which file.
     public func findThumb(_ ref: String) -> (() -> Data?)? {
         guard let (item, page, sheet) = Self.thumbRef(ref), let found = try? target(item) else { return nil }
         let isSheet = found.kind == .doc && Rules.isSheet(found.path)
@@ -66,24 +75,51 @@ extension SearchService {
               page == nil || found.kind == .pdf else { return nil }
         let target = Target(path: found.path, kind: found.kind,
                             location: page != nil || sheet != nil ? Location(page: page, sheet: sheet) : nil)
+        let log = thumbLog, kind = isSheet ? AgentTools.sheetKind : found.kind.rawValue
         if PhotoPath.id(target.path) == nil {
             var info = stat()
-            guard Self.drawable(target.path, kind: target.kind), lstat(target.path, &info) == 0, !isDataless(info)
-            else { return nil }
+            guard Self.drawable(target.path, kind: target.kind), lstat(target.path, &info) == 0 else { return nil }
+            // Told outside the server's lock, as the others are.
+            guard !isDataless(info) else { return { log(ThumbMiss.inICloud.line(kind: kind, after: 0)); return nil } }
         }
-        let photos = photos, slots = thumbSlots, wait = thumbWait
+        let photos = photos, slots = thumbSlots, inHand = thumbsInHand, wait = thumbWait, draw = drawThumb
         return {
-            guard slots.wait(timeout: .now()) == .success else { return nil }
-            final class Box: @unchecked Sendable { var data: Data? }
+            let asked = DispatchTime.now()
+            func missed(_ why: ThumbMiss) -> Data? {
+                log(why.line(kind: kind, after: Double(DispatchTime.now().uptimeNanoseconds - asked.uptimeNanoseconds)
+                    / 1e9))
+                return nil
+            }
+            guard inHand.wait(timeout: .now()) == .success else { return missed(.busy) }
+            defer { inHand.signal() }
+            guard slots.wait(timeout: asked + wait) == .success else { return missed(.busy) }
+            final class Box: @unchecked Sendable { var data: Data?; var inICloud = false }
             let box = Box(), done = DispatchSemaphore(value: 0)
             DispatchQueue.global(qos: .userInitiated).async {
-                box.data = autoreleasepool { Thumbs.make(target, photos: photos) }
+                autoreleasepool {
+                    do { box.data = try draw(target, photos) } catch is SystemPhotos.NotOnThisMac { box.inICloud = true }
+                    catch {}
+                }
                 slots.signal()
                 done.signal()
             }
-            guard done.wait(timeout: .now() + wait) == .success else { return nil }
-            return box.data
+            guard done.wait(timeout: .now() + wait) == .success else { return missed(.timeout) }
+            return box.data ?? missed(box.inICloud ? .inICloud : .undrawable)
         }
+    }
+}
+
+/// Why a thumbnail wasn't given, for the log: only in iCloud (not downloaded to draw it), no slot came free in time,
+/// the drawing took too long, or it couldn't be drawn (a damaged or locked file).
+enum ThumbMiss: String {
+    case inICloud = "in iCloud only"
+    case busy = "no free slot"
+    case timeout = "took too long"
+    case undrawable = "couldn't draw"
+
+    /// "thumb not given: no free slot (pdf, 2.00 s)"
+    func line(kind: String, after seconds: Double) -> String {
+        "thumb not given: \(rawValue) (\(kind), \(String(format: "%.2f", seconds)) s)"
     }
 }
 
@@ -94,8 +130,12 @@ enum Thumbs {
     static let maxBytes = 256 * 1024
 
     static func make(_ target: SearchService.Target, photos: PhotoSource?) -> Data? {
-        guard let image = try? picture(target, photos: photos) else { return nil }
-        return jpeg(image)
+        try? draw(target, photos: photos)
+    }
+
+    /// As `make`, saying why when it can't (a Photos original only in iCloud: `SystemPhotos.NotOnThisMac`).
+    static func draw(_ target: SearchService.Target, photos: PhotoSource?) throws -> Data? {
+        try picture(target, photos: photos).flatMap(jpeg)
     }
 
     static func picture(_ target: SearchService.Target, photos: PhotoSource?) throws -> CGImage? {

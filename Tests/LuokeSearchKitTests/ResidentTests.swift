@@ -81,6 +81,8 @@ extension ReadsPictures {
             let data = DataDirectory(url: library.scratch.url.appendingPathComponent("data"))
             let resident = try Resident(directory: data, hub: nil)
             resident.readsBacklog = false
+            resident.watchesSettingsFile = false   // only `settingsChanged` here
+            resident.backlogEvery = 3600
             resident.start()
             defer { resident.stop() }
             let searcher = Searcher(store: library.store)
@@ -93,6 +95,53 @@ extension ReadsPictures {
             resident.settingsChanged()
             #expect(try eventually { try searcher.search("lantern").hits.first?.title == "later.md" })
             #expect(try searcher.search("押金").hits.isEmpty)   // outside the folders searched
+        }
+
+        /// Settings written by another process (the `settings` command luoke's own program runs when the user picks a
+        /// folder) are taken up in a moment, not at the next look around.
+        @Test func residentTakesUpSettingsWrittenElsewhere() throws {
+            let library = try Library()
+            let data = DataDirectory(url: library.scratch.url.appendingPathComponent("data"))
+            var settings = Settings()
+            settings.folders = [library.root + "/notes"]
+            try settings.save(data)
+            try library.scratch.write("files/trip/day1.md", "Day one: the lantern festival in Kyoto.")
+            let resident = try Resident(directory: data, hub: nil)
+            resident.readsBacklog = false
+            resident.backlogEvery = 3600
+            resident.start()
+            defer { resident.stop() }
+            let searcher = Searcher(store: library.store)
+            Thread.sleep(forTimeInterval: 1)
+            #expect(try searcher.search("lantern").hits.isEmpty)   // not searched yet
+            settings.folders.append(library.root + "/trip")
+            try settings.save(data)   // no settingsChanged(): as from another process
+            #expect(try eventually(5) { try searcher.search("lantern").hits.first?.title == "day1.md" })
+        }
+
+        /// The data folder moved away and back (a reset putting it in place again): watched again where it is.
+        @Test func residentWatchesTheDataFolderAgain() throws {
+            let library = try Library()
+            let data = DataDirectory(url: library.scratch.url.appendingPathComponent("data"))
+            var settings = Settings()
+            settings.folders = [library.root + "/notes"]
+            try settings.save(data)
+            try library.scratch.write("files/trip/day1.md", "Day one: the lantern festival in Kyoto.")
+            let resident = try Resident(directory: data, hub: nil)
+            resident.readsBacklog = false
+            resident.backlogEvery = 3600
+            resident.start()
+            defer { resident.stop() }
+            Thread.sleep(forTimeInterval: 1)
+            let aside = library.scratch.url.appendingPathComponent("data-aside")
+            try FileManager.default.moveItem(at: data.url, to: aside)
+            Thread.sleep(forTimeInterval: 0.2)
+            try FileManager.default.moveItem(at: aside, to: data.url)
+            Thread.sleep(forTimeInterval: 1.5)
+            settings.folders.append(library.root + "/trip")
+            try settings.save(data)
+            let searcher = Searcher(store: library.store)
+            #expect(try eventually(5) { try searcher.search("lantern").hits.first?.title == "day1.md" })
         }
 
         @Test func firstPassStopsAndGoesOn() throws {
@@ -181,7 +230,7 @@ struct ManifestTests {
         #expect(plist["CFBundleShortVersionString"] as? String == LuokeSearch.version)
         let json = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: Self.manifest)) as? [String: Any])
         #expect(json["version"] as? String == LuokeSearch.version)
-        #expect(LuokeSearch.version == "0.1.21")
+        #expect(LuokeSearch.version == "0.1.25")
     }
 
     /// Info.plist names the icon `build_app.sh` makes, from a 1024-pixel square PNG in Resources.

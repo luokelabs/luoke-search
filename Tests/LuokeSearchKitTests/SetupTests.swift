@@ -218,6 +218,16 @@ extension ReadsPictures {
             // Named as Finder names them, without asking Finder (it may look inside, and macOS would ask first).
             #expect((item["summary"] as? String)?.contains("「个人文件夹」") == true)
             #expect((item["summary"] as? String)?.contains("iCloud") == false)
+            // The same as data (top-level ADR 0028): the plan the button sends, each tick by a code for its place,
+            // the Photos library last; no sentence in it.
+            let data = try #require(item["data"] as? [String: Any])
+            let onTheButton = try setup.planID(item)
+            #expect(data["type"] as? String == "needs-setup" && data["plan"] as? String == onTheButton)
+            let choices = try #require(data["choices"] as? [[String: Any]])
+            #expect(choices.map { $0["key"] as? String } == ["folder0", "photos"])
+            #expect(choices.map { $0["place"] as? String } == ["home", ""] && choices.map { $0["name"] as? String } == ["", ""])
+            #expect(choices.map { $0["on"] as? Bool } == [true, false] && choices.map { $0["photos"] as? Bool } == [false, true])
+            #expect(data["protected"] as? Bool == true)
             let components = SetupHome.components(item["card"])
             let boxes = components.filter { $0["component"] as? String == "CheckBox" }
             #expect(boxes.map { $0["label"] as? String } == ["个人文件夹", "照片图库里的照片和视频（要你允许读照片）"])

@@ -114,7 +114,7 @@ extension SearchService {
 
     /// The settings, when the tap was on the page itself and something was chosen before (else the setup card asks).
     func pageTapped(_ surfaceID: String?) throws -> Settings {
-        guard surfaceID == Self.overviewPage else {
+        guard Self.isPage(surfaceID) else {
             throw ToolFailure("needs_user_action", "这个操作要你在螺壳搜索的页面上点过才能执行。")
         }
         guard ToolState.load(directory).foldersChosen != nil else { throw ToolFailure("needs_setup", "先选好要搜的地方。") }
@@ -149,7 +149,7 @@ extension SearchService {
     /// `onBattery` has no switch here: while luoke-core answers its own rule decides (`Resident.backlogHeld`), and in
     /// 螺壳 it nearly always does, so it would change nothing.
     public func flipPhotos(_ on: Bool, surfaceID: String?) throws -> String {
-        guard surfaceID == Self.overviewPage else {
+        guard Self.isPage(surfaceID) else {
             throw ToolFailure("needs_user_action", "这个操作要你在螺壳搜索的页面上点过才能执行。")
         }
         // Before anything's chosen there's a `needs-setup` card, and a change here would end it for good (`chose`):
@@ -173,7 +173,7 @@ extension SearchService {
     /// command line makes, carried out at once: its entries leave the index. No card to confirm: the tap is on the
     /// folder's own line. Only a tap on the page itself says so, as for the switch.
     public func stopSearching(_ id: String, surfaceID: String?) throws -> String {
-        guard surfaceID == Self.overviewPage else {
+        guard Self.isPage(surfaceID) else {
             throw ToolFailure("needs_user_action", "这个操作要你在螺壳搜索的页面上点过才能执行。")
         }
         guard ToolState.load(directory).foldersChosen != nil else {
@@ -207,6 +207,7 @@ extension SearchService {
     /// the settings can't be read.
     public func searchedNote(sources: Set<ItemSource>?) -> String? {
         guard sources?.contains(.files) ?? true, let settings = Settings.read(directory) else { return nil }
+        guard settings.files else { return "文件夹里的文件没找：螺壳搜索的「文件」开关关着。" }
         let names = settings.searched(restricted: restrictFolders, home: home).map(quietName)
         guard !names.isEmpty else { return "现在一个文件夹都不搜；要搜的话，跟螺壳说要搜哪个。" }
         let shown = names.count <= 3 ? names.joined(separator: "、")
@@ -217,7 +218,8 @@ extension SearchService {
     /// The outbox kinds that wait for the user (the summary's `count`); `index-ready` only tells.
     static let waitingKinds: Set<String> = ["needs-setup", "needs-access"]
 
-    /// `{"count", "text"}`: what waits for the user and one sentence on how far the index is.
+    /// `{"count", "text"}`: what waits for the user, and a few words on where the index stands. No counts in the
+    /// words (design rule §18.1, item 2): "在建索引", "都建好了"; `count` is for the sidebar's badge.
     public func summary() -> [String: Any] {
         let items = outbox()["items"] as? [[String: Any]] ?? []
         let waiting = items.count { Self.waitingKinds.contains($0["kind"] as? String ?? "") }
@@ -226,18 +228,21 @@ extension SearchService {
         guard chosen(settings) else { return ["count": waiting, "text": "还没选要搜的地方"] }
         // Photos only when they're really read: on, and allowed.
         let readsPhotos = settings.photos && photos?.access == .allowed
-        let counts = (try? store.counts()) ?? IndexStore.Counts()
-        let total = counts.items.values.reduce(0, +)
         var text: String
-        if settings.searched(restricted: restrictFolders, home: home).isEmpty, !readsPhotos {
-            // Only photos chosen, and not read: nothing is being indexed (not "已读 0 个").
-            text = photos?.access == .notAsked ? "要你允许读照片" : "读不了照片"
-        } else if ToolState.load(directory).firstPassDone == nil {
-            text = "正在建索引：已读 \(total) 个" + (counts.waitingToRead > 0 ? "，还有 \(counts.waitingToRead) 个" : "")
+        if settings.walked(restricted: restrictFolders, home: home).isEmpty, !readsPhotos {
+            // Nothing is being indexed: only photos chosen and not read, or files off too.
+            text = !settings.photos ? "没在读文件和照片"
+                : photos?.access == .notAsked ? "要你允许读照片" : "读不了照片"
         } else {
-            text = "已索引 \(total) 个文件" + (readsPhotos ? "和照片" : "")
+            let index = (try? indexData(askingHub: false)) ?? [:]
+            let manual = (index["paused"] as? [String: Any])?["by"] as? String == "user"
+            text = switch index["state"] as? String {
+            case "building": "在建索引"
+            case "paused": manual ? "有没读的，点「立即索引」再读" : "建索引暂停了"
+            default: "都建好了"
+            }
         }
-        if waiting > 0 { text += "，\(waiting) 件要你处理" }
+        if waiting > 0 { text += "，有事要你处理" }
         return ["count": waiting, "text": text]
     }
 

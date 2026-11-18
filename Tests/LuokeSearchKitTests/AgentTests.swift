@@ -225,6 +225,13 @@ extension ReadsPictures {
             #expect(outbox.first?["id"] as? String == SearchService.folderID(locked, number))
             #expect(SetupHome.surfaceID(outbox.first?["card"]) == SearchService.folderSurface(locked, number))
             #expect((outbox.first?["title"] as? String)?.contains("locked") == true)
+            // The same as data (top-level ADR 0028): which folder by a code or, for any other folder, its name; no path.
+            let data = try #require(outbox.first?["data"] as? [String: Any])
+            #expect(data["type"] as? String == "needs-access" && data["what"] as? String == "folder"
+                    && data["pane"] as? String == "files" && data["place"] as? String == "")
+            #expect((data["name"] as? String)?.contains("locked") == true && (data["name"] as? String)?.contains("/") == false)
+            #expect(agent.service.placeData(agent.service.home + "/Documents")["place"] as? String == "documents")
+            #expect(agent.service.placeData(agent.service.home)["place"] as? String == "home")
             // A folder is chosen in the settings, not a permission of the manifest's (§1a).
             #expect(outbox.first?["urgency"] as? String == "low" && outbox.first?["permission"] == nil)
             _ = agent.call("outbox_ack", ["id": outbox.first?["id"] as? String ?? "", "state": "dismissed"])

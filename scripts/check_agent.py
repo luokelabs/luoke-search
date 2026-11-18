@@ -68,10 +68,31 @@ def main():
     permissions = client.read_json("permissions")
     check("permissions: photos", permissions.get("photos") in ("granted", "denied", "ask"), str(permissions))
 
+    # The search app page's raw data (search#122): JSON, no cards, no sentences.
+    recent = client.read_json("data/recent")
+    check("data/recent: a list of queries", isinstance(recent.get("queries"), list), str(recent))
+    scope = client.read_json("data/scope")
+    check("data/scope: folders, skipped, disks",
+          all(isinstance(scope.get(key), list) for key in ("folders", "skipped", "disks"))
+          and all(f.get("id") and f.get("kind") in ("folder", "icloud", "disk") for f in scope["folders"]), str(scope))
+    switches = client.read_json("data/permissions")
+    check("data/permissions: files and photos",
+          set(switches) == {"files", "photos"}
+          and all(isinstance(v.get("on"), bool) and v.get("system") in ("granted", "ask", "denied", "unknown")
+                  for v in switches.values()), str(switches))
+    index = client.read_json("data/index")
+    check("data/index: mode and state",
+          index.get("mode") in ("auto", "manual")
+          and index.get("state") in ("needs_setup", "building", "paused", "ready"), str(index))
+
     found = client.call_tool("search_query", {"query": args.query})
     check("search_query answers", not found.is_error and bool(found.text), found.text)
     hits = found.structured.get("hits") or []
     check("search_query has hits with where and why", bool(hits) and all("why" in h and "id" in h for h in hits))
+    check("hits say why: reason, ranges, relevance",
+          bool(hits) and all(h.get("reason") in ("filename", "content", "photo_text", "meaning", "filter")
+                             and isinstance(h.get("ranges"), list) and isinstance(h.get("title_ranges"), list)
+                             and h.get("relevance") in ("high", "low") for h in hits))
     if card_ok("result card is valid A2UI", found.card):
         surface = a2ui.build(found.card)
         check("result card is a new card", "createSurface" in found.card[0])

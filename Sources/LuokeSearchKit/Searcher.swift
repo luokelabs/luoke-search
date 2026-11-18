@@ -12,6 +12,8 @@ public struct SearchOptions: Sendable {
     /// Photos the user hasn't allowed aren't found, or counted, whatever the filter says. Their records stay in the
     /// index, so allowing them again needs no rebuild.
     public var hidesPhotos = false
+    /// The same for the folders' files, while the user has files turned off (`Settings.files`).
+    public var hidesFiles = false
 
     public init(kinds: Set<ItemKind>? = nil, sources: Set<ItemSource>? = nil, since: Double? = nil,
                 until: Double? = nil, limit: Int = 10) {
@@ -269,7 +271,7 @@ public final class Searcher {
         let parts = id.split(separator: "#", maxSplits: 1)
         guard let item = Int64(parts.first ?? ""), let from = try itemInfo([item])[item] else { return nil }
         // A hidden photo is no starting point either: what's near it would tell what's in it.
-        if options.hidesPhotos, from.from == .photos {
+        if options.hidesPhotos && from.from == .photos || options.hidesFiles && from.from == .files {
             return SearchAnswer(hits: [], partial: false, partialReason: nil, confident: false,
                                 tookMs: Int(Date().timeIntervalSince(started) * 1000), totals: Self.noTotals)
         }
@@ -453,7 +455,7 @@ public final class Searcher {
                 hits.append(Hit(id: String(info.id), kind: info.kind,
                                 title: Secrets.mask(info.name), path: info.source == "file" ? info.path : nil,
                                 where: nil, date: JSONOutput.date(row.double(4)), snippet: nil,
-                                why: why, score: 0, strong: false))   // a listing, not an answer
+                                why: why, score: 0, strong: false, reason: .filter))   // a listing, not an answer
             }
             if rows < page { break }
             offset += page
@@ -476,6 +478,7 @@ public final class Searcher {
 
     static func bounds(_ options: SearchOptions) -> (sql: String, values: [SQLValue]) {
         var sql = options.hidesPhotos ? " AND source != 'photos'" : ""
+        if options.hidesFiles { sql += " AND source = 'photos'" }
         var values: [SQLValue] = []
         if let since = options.since { sql += " AND coalesce(taken, mtime) >= ?"; values.append(.double(since)) }
         if let until = options.until { sql += " AND coalesce(taken, mtime) <= ?"; values.append(.double(until)) }
@@ -572,6 +575,7 @@ public final class Searcher {
     /// Within the options' kinds and times, and (`bySource`) their sources. Hidden photos never are.
     func allowed(_ item: ItemInfo, _ options: SearchOptions, bySource: Bool = true) -> Bool {
         if options.hidesPhotos, item.from == .photos { return false }
+        if options.hidesFiles, item.from == .files { return false }
         if let kinds = options.kinds, !kinds.contains(item.kind) { return false }
         if bySource, let sources = options.sources, !sources.contains(item.from) { return false }
         if let since = options.since, item.date < since { return false }
@@ -622,10 +626,52 @@ public final class Searcher {
                                               similar: similar)
             : nameToo ? Self.whyNameAnd(kind, loc: loc)
             : Self.why(kind, loc: loc, name: item.name, terms: query.terms.map(\.text))
+        // The words pointed at: the name's (or its folder's) when that's where they are, else where it points inside.
+        let reason: Hit.Reason = byMeaning ? .meaning : kind == .name ? .filename : kind == .ocr ? .photoText : .content
+        let terms = query.terms.map(\.text)
         return Hit(id: Self.hitID(item.id, kind, loc), kind: item.kind, title: name,
                    path: item.source == "file" ? item.path : nil, where: location.isEmpty ? nil : location,
                    date: JSONOutput.date(item.date), snippet: snippet, why: why,
-                   score: (score * 1000).rounded() / 1000, strong: true)
+                   score: (score * 1000).rounded() / 1000, strong: true, reason: reason,
+                   ranges: Self.ranges(of: terms, in: snippet), titleRanges: Self.ranges(of: terms, in: name))
+    }
+
+    /// The most ranges a text gets (a word found all over a long snippet).
+    static let maxRanges = 20
+
+    /// Where `terms` are in `text` (each place each is, ignoring case, accents and width, as `snippet` finds them; a
+    /// long word by its start too, for stemming), as `[start, length]` in UTF-16 units, in order, overlaps joined.
+    static func ranges(of terms: [String], in text: String?) -> [[Int]] {
+        guard let text, !text.isEmpty else { return [] }
+        let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]
+        var found: [NSRange] = []
+        for term in Set(terms) where !term.isEmpty {
+            let probes = term.count > 4 && !Script.hasUnspaced(term) ? [term, String(term.prefix(4))] : [term]
+            for probe in probes {
+                var from = text.startIndex, any = false
+                while from < text.endIndex, let range = text.range(of: probe, options: options, range: from..<text.endIndex) {
+                    found.append(NSRange(range, in: text))
+                    any = true
+                    from = range.upperBound
+                }
+                // Not as written (a soft hyphen inside, a ligature): its first place, as the snippet found it.
+                if !any, let range = Folded(text).find(probe) {
+                    found.append(NSRange(range, in: text))
+                    any = true
+                }
+                if any { break }
+            }
+        }
+        var joined: [NSRange] = []
+        for range in found.sorted(by: { $0.location < $1.location }) {
+            if let last = joined.last, range.location <= last.upperBound {
+                joined[joined.count - 1] = NSRange(location: last.location,
+                                                   length: max(last.upperBound, range.upperBound) - last.location)
+            } else {
+                joined.append(range)
+            }
+        }
+        return joined.prefix(maxRanges).map { [$0.location, $0.length] }
     }
 
     /// The words are in the name and (some of them) inside, where the result points.

@@ -451,4 +451,24 @@ extension DatasetTests {
         _ = try indexer.sync([scratch.path + "/other"])
         #expect(try store.datasetFolders() == [frames: 300])
     }
+
+    @Test("A folder chosen inside another chosen one is walked once, by its own rules")
+    func nestedChosenFolder() throws {
+        let scratch = try Scratch()
+        try scratch.write("files/项目/计划.md", "项目计划。")
+        try scratch.write("files/项目/子/笔记.md", "笔记。")
+        try scratch.write("files/node_modules/包/说明.md", "开发用的文件夹，外层不走。")
+        try scratch.write("files/别的.md", "别的。")
+        let files = scratch.path + "/files", project = files + "/项目", tools = files + "/node_modules"
+        let walk = Crawler(home: scratch.path).walk([files, project, tools])
+        let paths = walk.files.map(\.path)
+        #expect(paths.count == Set(paths).count)
+        #expect(Set(paths) == [project + "/计划.md", project + "/子/笔记.md", tools + "/包/说明.md", files + "/别的.md"])
+        // Without the inner one chosen, the outer walk still goes into it, and still skips what it skips.
+        let outer = Crawler(home: scratch.path).walk([files]).files.map(\.path)
+        #expect(Set(outer) == [project + "/计划.md", project + "/子/笔记.md", files + "/别的.md"])
+        let store = try scratch.store()
+        _ = try Indexer(store: store, crawler: Crawler(home: scratch.path)).sync([files, project])
+        #expect(try store.items(under: [files]).count == 3)
+    }
 }

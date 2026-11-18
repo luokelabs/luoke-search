@@ -73,6 +73,9 @@ extension ReadsPictures {
             #expect(service.statusSentence(try service.status()) == "已索引 1 个，1 个文件的图片和声音还没全有按意思搜的向量。")
             // The first pass's report.
             let ready = try #require((service.outbox()["items"] as? [[String: Any]])?.first { $0["kind"] as? String == "index-ready" })
+            let counted = try #require(ready["data"] as? [String: Any])
+            #expect(counted["type"] as? String == "index-ready" && counted["total"] as? Int == 1
+                    && counted["waiting_for_media"] as? Int == 1 && counted["not_on_this_mac"] as? Int == 0)
             #expect(ready["summary"] as? String
                     == "已索引 1 个文件，可以在螺壳里让我帮你找了。其中 1 个文件的图片和声音还没全有按意思搜的向量，这些暂时只能按名字和里面的字找到。")
         }
