@@ -4,7 +4,7 @@ import Security
 public enum LuokeSearch {
     /// The accessory id (luoke-core V1 §8) and the version sent with every request to the hub.
     public static let accessory = "luoke-search"
-    public static let version = "0.1.25"
+    public static let version = "0.1.27"
     public static let bundleID = "ai.luoke.search"
 
     /// Whether this process runs 螺壳搜索.app's code: its bundle says so, or — run through a link placed outside

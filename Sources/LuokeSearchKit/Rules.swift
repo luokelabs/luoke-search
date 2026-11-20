@@ -294,9 +294,47 @@ public enum Rules {
         return out
     }
 
-    /// Whether the folder's entries make it a code project.
+    /// What notes apps keep in a notes folder: Obsidian's settings, a Logseq graph's two folders.
+    static let notesMarkers: Set<String> = [".obsidian"]
+    static let notesFolderPairs: [(String, String)] = [("logseq", "pages")]
+    static let noteExtensions: Set<String> = ["md", "markdown"]
+    /// What else a folder of notes holds at its top: documents, pictures, films (not ".ts", TypeScript's too),
+    /// recordings, Obsidian's canvases. Any other type there (source, a solution, a compose file) says code.
+    static let notesFolderExtensions: Set<String> = docExtensions.union(imageExtensions).union(audioExtensions)
+        .union(videoExtensions.subtracting(["ts"])).union(["pdf", "canvas", "epub"])
+    /// Files without an extension that make a folder kept in git code, though it has no other marker.
+    static let buildFileNames: Set<String> = [
+        "Makefile", "makefile", "GNUmakefile", "Dockerfile", "Containerfile", "Rakefile", "Justfile", "Vagrantfile",
+        "Procfile", "Brewfile", "Jenkinsfile", "Earthfile", "Tiltfile", "configure", "meson.build", "BUILD",
+        "BUILD.bazel", "WORKSPACE",
+    ]
+
+    /// Whether the folder's entries make it a code project. A notes app's folder never is, whatever else is in it;
+    /// a folder kept in git with nothing else to say so is one unless it holds notes: notes are kept in git too
+    /// (11-19: an Obsidian vault's notes weren't read at all).
     static func isProject(_ names: [String]) -> Bool {
-        names.contains { projectMarkers.contains($0) || projectBundleExtensions.contains(($0 as NSString).pathExtension) }
+        if isNotesApp(names) { return false }
+        if names.contains(where: { projectBundleExtensions.contains(($0 as NSString).pathExtension) }) { return true }
+        let markers = Set(names).intersection(projectMarkers)
+        if markers.isEmpty { return false }
+        return markers != [".git"] || !isNotes(names)
+    }
+
+    /// Whether the folder is a notes app's (an Obsidian vault, a Logseq graph). Such a folder is read even inside a
+    /// code project (a site built from a vault keeps the vault in a subfolder).
+    static func isNotesApp(_ names: [String]) -> Bool {
+        let all = Set(names)
+        return !all.isDisjoint(with: notesMarkers) || notesFolderPairs.contains { all.contains($0.0) && all.contains($0.1) }
+    }
+
+    /// Whether a folder's entries look like notes: a notes app's folder, or at least three notes at the top with
+    /// nothing but documents and media beside them and no build file. A picture or a PDF more doesn't change it.
+    static func isNotes(_ names: [String]) -> Bool {
+        if isNotesApp(names) { return true }
+        if !Set(names).isDisjoint(with: buildFileNames) { return false }
+        let extensions = names.filter { !$0.hasPrefix(".") }.map { ($0 as NSString).pathExtension.lowercased() }.filter { !$0.isEmpty }
+        guard extensions.allSatisfy(notesFolderExtensions.contains) else { return false }
+        return extensions.filter(noteExtensions.contains).count >= 3
     }
 
     /// How a file found while walking is to be treated. `inProject`: it is inside a code project.

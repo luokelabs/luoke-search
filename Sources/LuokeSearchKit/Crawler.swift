@@ -75,7 +75,8 @@ public struct Crawler {
         var datasetsSeen: [String: [ItemKind: Int]] = [:]
         for path in paths {
             guard path == root || path.hasPrefix(root + "/") else { continue }
-            // The folders between the root and the path: none may be skipped; any may make it a code project.
+            // The folders between the root and the path: none may be skipped; any may make it a code project, and a
+            // notes app's folder makes it one no more (as `walkFolder` does).
             var inProject = false
             var allowed = true
             var folder = root
@@ -89,8 +90,8 @@ public struct Crawler {
                     allowed = false
                     break
                 }
-                if !inProject, let names = try? FileManager.default.contentsOfDirectory(atPath: folder) {
-                    inProject = Rules.isProject(names)
+                if let names = try? FileManager.default.contentsOfDirectory(atPath: folder) {
+                    inProject = !Rules.isNotesApp(names) && (inProject || Rules.isProject(names))
                 }
             }
             // A name changed only in case ("a.txt" → "A.txt") makes both spellings reach the same file on a disk that
@@ -158,7 +159,8 @@ public struct Crawler {
             result.keptFolders.append(folder.path)
             return
         }
-        let inProject = inProject || Rules.isProject(entries.map(\.lastPathComponent))
+        let names = entries.map(\.lastPathComponent)
+        let inProject = !Rules.isNotesApp(names) && (inProject || Rules.isProject(names))
         // Hundreds of machine-named media files of one kind: a dataset's, passed over and reported.
         let dataset = isRoot || chosen.contains(folder.path) ? [:] : datasetKinds(entries)
         if !dataset.isEmpty { result.datasets[folder.path] = dataset.values.reduce(0, +) }

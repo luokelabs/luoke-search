@@ -91,4 +91,58 @@ struct RulesTests {
         #expect(inProject("README.md") == .skip("in a code project"))
         #expect(inProject("Screenshot 2026-10-01 at 10.00.00.png") == .index(.screenshot))
     }
+
+    @Test func notesKeptInGitAreNotACodeProject() {
+        // An Obsidian vault, a Logseq graph, a folder of notes: git only keeps their history.
+        #expect(!Rules.isProject([".git", ".obsidian", "日记", "附件", "想法.md"]))
+        #expect(!Rules.isProject([".git", ".gitignore", "logseq", "pages", "journals", "assets"]))
+        #expect(!Rules.isProject([".git", "周报.md", "读书.MD", "旅行.markdown", "日记"]))
+        // Pictures, PDFs and canvases beside the notes don't make it code, however many.
+        #expect(!Rules.isProject([".git", "a.md", "b.md", "c.md", "1.png", "2.png", "3.png", "4.pdf", "图.canvas"]))
+        // A notes app's folder is notes whatever else is in it.
+        #expect(!Rules.isProject([".obsidian", "requirements.txt", "想法.md"]))
+        // A code project still is one: another marker, a bundle, a source, config or build file, or too few notes.
+        #expect(Rules.isProject([".git", "package.json", "a.md", "b.md", "c.md"]))
+        #expect(Rules.isProject([".git", "App.xcodeproj", "a.md", "b.md", "c.md"]))
+        #expect(Rules.isProject([".git", "main.c", "a.md", "b.md", "c.md"]))
+        #expect(Rules.isProject([".git", "index.ts", "a.md", "b.md", "c.md"]))
+        #expect(Rules.isProject([".git", "Foo.sln", "src", "README.md", "CHANGELOG.md", "CONTRIBUTING.md"]))
+        #expect(Rules.isProject([".git", "docker-compose.yml", "services", "README.md", "CHANGELOG.md", "SECURITY.md"]))
+        #expect(Rules.isProject([".git", "Makefile", "src", "README.md", "CHANGELOG.md", "CONTRIBUTING.md"]))
+        #expect(Rules.isProject([".git", "README.md", "CHANGELOG.md", "LICENSE", "src"]))
+        #expect(Rules.isProject([".git", "logseq", "README.md", "src"]))
+        #expect(Rules.isProject([".git"]))
+        #expect(!Rules.isProject(["想法.md"]))
+    }
+
+    @Test func aVaultInGitIsWalkedForItsNotes() throws {
+        let scratch = try Scratch()
+        try scratch.write("笔记/.git/HEAD", "ref: refs/heads/main\n")
+        try scratch.write("笔记/.obsidian/app.json", "{}")
+        try scratch.write("笔记/想法.md", "# 想法")
+        try scratch.write("笔记/日记/2026-11-01.md", "今天")
+        // A code repo kept inside the vault is still one.
+        try scratch.write("笔记/工具/.git/HEAD", "ref: refs/heads/main\n")
+        try scratch.write("笔记/工具/Makefile", "all:\n")
+        try scratch.write("笔记/工具/README.md", "# tool")
+        // A code repo beside it is too.
+        try scratch.write("app/.git/HEAD", "ref: refs/heads/main\n")
+        try scratch.write("app/Makefile", "all:\n")
+        try scratch.write("app/README.md", "# app")
+        try scratch.write("app/docs/guide.md", "# guide")
+        // A site built from a vault: the project keeps the vault in a subfolder, which is read.
+        try scratch.write("site/package.json", "{}")
+        try scratch.write("site/README.md", "# site")
+        try scratch.write("site/content/.obsidian/app.json", "{}")
+        try scratch.write("site/content/首页.md", "# 首页")
+        let crawler = Crawler(home: scratch.path)
+        let relative = { (files: [FoundFile]) in Set(files.map { String($0.path.dropFirst(scratch.path.count + 1)) }) }
+        #expect(relative(crawler.walk([scratch.path]).files) == ["笔记/想法.md", "笔记/日记/2026-11-01.md", "site/content/首页.md"])
+        // What FSEvents reports goes by the same rules: files, a folder, and the vault as the folder chosen.
+        let changed = ["笔记/日记/2026-11-01.md", "笔记/工具/README.md", "app/docs/guide.md", "site/README.md", "site/content/首页.md"]
+        #expect(relative(crawler.walk(changed.map { scratch.path + "/" + $0 }, under: scratch.path).files)
+                == ["笔记/日记/2026-11-01.md", "site/content/首页.md"])
+        #expect(relative(crawler.walk([scratch.path + "/笔记/日记"], under: scratch.path).files) == ["笔记/日记/2026-11-01.md"])
+        #expect(crawler.walk([scratch.path + "/笔记/想法.md"], under: scratch.path + "/笔记").files.count == 1)
+    }
 }
