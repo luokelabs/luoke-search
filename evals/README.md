@@ -26,6 +26,7 @@
 | `same-topic.json` | 45 | `.dev/testbed-same` | 螺壳写的（2026-10-22）：同一个主题既有文档又有图，量打分在"文档和图讲同一类东西"时排得对不对（见下）。题分六类（tag）：`img-named` 14（答案是图，同文件夹的文档点了图里东西的名字）、`img-unnamed` 11（答案是图，文档没点名）、`doc` 12（答案是文档，旁边有同主题的图）、`both` 3（文档和图都算对）、`paper` 3（答案是拍下来的纸：相机照片不做 OCR，只能靠图的向量）、`screen` 2（截图，有 OCR）。**不在 190 题的门槛题库里** |
 | `same-topic-few1.json`、`same-topic-few2.json` | 23、22 | `.dev/testbed-same-few1`、`-few2` | 同上那 45 题按文件夹分成两半，各配一份**图少于 20 张**的语料（17、12 张，没有相册）。打分 A 要到一类有 20 条以上才按这一类自己比，图少时它的短板才会出来；第一次跑的语料有 46 条图的向量，A 和 D 算出来一样，量不到这个（审查 10-22 指出）。这两份是第一次跑完、审查以后加的，跑之前提交 |
 | `photo-relevance.json` | 25 | `.dev/testbed-same`（同上，生成脚本加了「证件」文件夹：护照封面、资料页、证件照三张图和一篇护照续签的笔记） | 螺壳写的（2026-11-09）：问照片的题，量"去掉弱的结果"（见下）。护照 6 道（「护照照片」「passport photo」等，答案是三张图和笔记；「证件照」只算证件照和笔记）、有答案的照片题 8 道、语料里**没有**的照片 9 道（「猫的照片」「身份证照片」等）、没有的证件 2 道 |
+| `categories.json` | 78 | `.dev/testbed-cat`（`python3 -I scripts/testbed/make_categories.py .dev/testbed-cat`，要先有 `.dev/testbed-few`；`--testbed "$PWD/.dev"`） | 螺壳写的（2026-11-23）：问**一类东西**的题（「鸟」「花」「球」「乐器」「动物」），这一类的图都该找回来，不是一张。语料是 `testbed-few` 的 200 篇文档、macOS 自带的 43 张示例图（`/Library/User Pictures`，改名 `IMG_51xx.jpg`，不进 git）和 6 张脚本画的简笔画（`scripts/testbed/cartoons.swift`：三只鸟、鱼、车、房子）。题分六类（tag）：`kind-zh` 10、`kind-en` 7（一类）、`one-zh` 36、`one-en` 10（一样东西）、`none-zh` 10、`none-en` 5（语料里没有的东西，`expect` 为空）。答案照脚本打印的「名字 → 哪张图」逐张写的 |
 | `audio-voices.json` | 7 | `.dev/testbed-voices`（`bash scripts/testbed/make_voices.sh .dev/testbed-voices`） | 螺壳写的（2026-10-21）：同一句话换声音、换语言读，给 `probe-audio` 做对照（"录音为什么弱"） |
 | `audio-transcripts.json` | — | 各题库的语料 | 录音里说的话（照生成脚本抄的），`probe-audio --transcripts` 用；不是题库 |
 | `zh-receipts.json` | 7 | `testbed/zh/corpus` 加 `testbed/zh/receipts`（一起建索引，同文档格式那组） | 螺壳写的（2026-10-20）：一张中英混排的扫描小票，`scripts/testbed/make_receipt.swift` 生成；考 OCR 读混排的字、英文问中文小票、名字和内容都对得上时指到页 |
@@ -104,6 +105,26 @@ luoke-search eval evals/photo-relevance.json evals/same-topic.json --hits [--no-
 - **局限**：门槛是在这 176 道题上挑的，数字偏乐观；英文和多语言没量；声音的数据很少。
 
 量法：`eval … --hits` 每条结果多打了 `name_share`（名字里有几成要找的字）和 `strong`。
+
+**一类图**（2026-11-23，同样的实验室主控，`categories.json`，起因是「搜"鸟"找不到鸟的照片」）。模型其实排得对：「鸟」七张鸟的图（四张照片、三张简笔画）在所有图里排第 1–7。漏在门槛上：同一类的图互相抬高了这一类的均值和离散，每张单看都不到 z 2；中文一个字的问题，鸟和别的图余弦只差 0.005–0.04。规则：
+
+- 一张图过了门槛而且余弦 ≥ 0.68（明显像），其他余弦和它差不到 0.04、z ≥ 1、过余弦下限的图一起留下（`Searcher.companions`）；
+- 只对图（模态 image），只对量过的向量空间（`embeddinggemma-2/1`），`--no-cutoff` 时不用。
+
+召回@10（`categories.json`，每题前十条里找回这一类的几成）：
+
+| | kind-zh | kind-en | one-zh | one-en | 没答案的题有结果的 |
+|---|---|---|---|---|---|
+| 以前 | 0.52 | 0.95 | 1.00 | 0.80 | 13 / 15 题、51 条 |
+| **现在** | **0.71** | **0.95** | **1.00** | **0.80** | **13 / 15 题、51 条（一样）** |
+
+- 留下的结果：对的 132 → 147，错的 136 → 140（「叶子」「鸟窝」各多带了一两张相近的）。
+- 中文四个题库（`testbed/zh` 整个建索引，含 `zh-noanswer`）、`photo-relevance`、`same-topic`：第一名、前五、MRR 和留下的每条结果都一样。
+- 比过的别的改法（只按门槛模拟，没进代码）：z 门槛降到 1.5，kind-zh 到 0.80，可「cat」「dog」这类没答案的题多出 4 张图；降到 1.0 到 0.96，多出 17 张；按中位数算 z、按问题模板（「{q}的照片」）都不如这条。
+- **没解决的**：「花」还是 0：问题只有一个字，「花椒」「花钱」的笔记字词全中、分数 4 上下，把九张花挤出前十。这是单字在词里被匹配到，不是门槛的事；改分词（单字问题不算词里的字）要另量。「car」「house」被讲 Car service 的笔记挤下去，那些笔记也算对得上。
+- **局限**：图只有 49 张，规则的数是在这组题上挑的，偏乐观；真实照片库更大、一类的图更多，均值和离散更容易被抬高，这条只会更常用上，没量过。
+
+量法：`luoke-search eval evals/categories.json [--hits] --index .dev/<testbed-cat 的索引> --testbed "$PWD/.dev"`。
 
 **英文和多语言**（2026-10-21，同样的实验室主控，`.dev/testbed-en`）：英文 **0.86 / 0.92**，孟加拉文和阿拉伯文 **0.75 / 0.94**，新写的有答案的那批 0.97 / 1.00。同样的索引换回 B-02 之前的打分（`eval --scoring a`，见下）是 0.97 / 1.00、0.92 / 0.98、0.94 / 1.00。上面 digup 的英文和多语言成绩只建了 `synthetic/`、只算答案都在 `synthetic/` 下的 31、43 题（螺壳内部的 DigUp 改版的 `luoke/scripts/en_eval.sh`）；同样那几题，螺壳搜索现在是 0.84 / 0.90、0.84 / 0.98，B-02 之前的打分是 0.97 / 1.00、0.93 / 0.98。
 

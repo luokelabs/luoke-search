@@ -126,8 +126,8 @@ public struct Settings: Codable, Sendable, Equatable {
     }
 
     /// What the app searches unless the user takes it out (11-10): the whole home folder (the walk leaves out what
-    /// isn't the user's: hidden folders, ~/Library, Music, tools' folders) and iCloud Drive (the only part of
-    /// ~/Library searched; other cloud storage isn't).
+    /// isn't the user's: hidden folders, ~/Library, Music, the TV app's library, tools' folders) and iCloud Drive
+    /// (the only part of ~/Library searched; other cloud storage isn't).
     public static func homeScope(home: String = NSHomeDirectory()) -> [String] {
         let home = Crawler.canonical(home)
         return [home, home + "/" + iCloudDrive]

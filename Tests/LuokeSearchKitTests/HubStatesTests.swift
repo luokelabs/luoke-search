@@ -431,6 +431,64 @@ struct QueryMeaningStatesTests {
         #expect(fake.requests.count == before)
     }
 
+    @Test("A model still loading gets the longer budget: the first search after an idle stop still finds by meaning")
+    func loadingGetsLonger() throws {
+        let fake = try FakeHub()
+        defer { fake.stop() }
+        let hub = Hub(socket: fake.path, environment: [:])
+        _ = try hub.embedTask()
+        // Loading for about 0.9 s, 0.5 s given: words only, as before.
+        fake.refuse(503, ["code": "not_ready", "message": "loading", "retry_after_ms": 300], times: 3)
+        #expect(QueryMeaning.make("押金", hub: hub, within: 0.5).note == "螺壳还在加载模型，这次只按字词搜")
+        // The same with a longer budget once it says loading: waited for, and found.
+        fake.refuse(503, ["code": "not_ready", "message": "loading", "retry_after_ms": 300], times: 3)
+        let started = Date()
+        let (meaning, note) = QueryMeaning.make("押金", hub: hub, within: 0.5, loading: 2)
+        #expect(meaning != nil && note == nil)
+        #expect(Date().timeIntervalSince(started) < 1.8)
+        // Slow for another reason (no `not_ready`): the budget doesn't grow.
+        fake.delay = 1
+        let slow = Date()
+        #expect(QueryMeaning.make("押金", hub: hub, within: 0.3, loading: 3).note == "螺壳这次没及时算出来，只按字词搜")
+        #expect(Date().timeIntervalSince(slow) < 0.9)
+        fake.delay = 0
+        // Loading longer than even the longer budget: words only, within it (a luoke-core of its own: the slow
+        // answer above may still be on its way, and refusals are left over).
+        let other = try FakeHub()
+        defer { other.stop() }
+        let stillLoading = Hub(socket: other.path, environment: [:])
+        _ = try stillLoading.embedTask()
+        other.refuse(503, ["code": "not_ready", "message": "loading", "retry_after_ms": 300], times: 20)
+        let again = Date()
+        #expect(QueryMeaning.make("押金", hub: stillLoading, within: 0.5, loading: 1).note == "螺壳还在加载模型，这次只按字词搜")
+        #expect(Date().timeIntervalSince(again) < 1.5)
+    }
+
+    @Test("Opening the search page asks luoke-core to have the model ready, at most once a minute")
+    func pageWarmsTheModel() throws {
+        // luoke-core answers `not_ready` with "again in 2 s": the ask at 8 s must still fit (6 s + 2 s + a call).
+        #expect(SearchService.meaningLoadingTimeout >= 6 + 2 + QueryMeaning.minimumCall)
+        #expect(SearchService.meaningLoadingTimeout < 9)
+        let texts = try Texts(1)
+        let service = try searchService(texts, hub: texts.hub)
+        let now = Date()
+        service.warmMeaning(now: now)
+        service.warmMeaning(now: now.addingTimeInterval(30))   // the page read again soon: not asked again
+        func warmups(_ count: Int) -> Bool {
+            for _ in 0..<40 where texts.fake.warmups.count < count { Thread.sleep(forTimeInterval: 0.05) }
+            return texts.fake.warmups.count == count
+        }
+        #expect(warmups(1))
+        let body = try JSONSerialization.jsonObject(with: try #require(texts.fake.warmups.first).body) as? [String: String]
+        #expect(body == ["task": "luoke-search.embed"])
+        service.warmMeaning(now: now.addingTimeInterval(61))
+        #expect(warmups(2))
+        #expect(try texts.hub.warmup())
+        // No luoke-core: nothing to ask, nothing thrown.
+        try SearchService(directory: DataDirectory(url: texts.scratch.url.appendingPathComponent("other")), hub: nil,
+                          opener: Opened().opener, home: texts.scratch.path).warmMeaning()
+    }
+
     @Test("The agent's search waits for its question's vector only so long, then answers by words and says why")
     func agentSearchWithinItsBudget() throws {
         #expect(SearchService.meaningTimeout == 5)

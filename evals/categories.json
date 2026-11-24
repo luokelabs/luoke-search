@@ -1,0 +1,633 @@
+{
+ "base": "~/DigUpTestbed/testbed-cat",
+ "queries": [
+  {
+   "q": "鸟",
+   "expect": [
+    "camera/IMG_5101.jpg",
+    "camera/IMG_5102.jpg",
+    "camera/IMG_5103.jpg",
+    "camera/IMG_5104.jpg",
+    "drawings/draw-1.png",
+    "drawings/draw-5.png",
+    "drawings/draw-6.png"
+   ],
+   "tag": "kind-zh"
+  },
+  {
+   "q": "小鸟",
+   "expect": [
+    "camera/IMG_5101.jpg",
+    "camera/IMG_5102.jpg",
+    "camera/IMG_5103.jpg",
+    "camera/IMG_5104.jpg",
+    "drawings/draw-1.png",
+    "drawings/draw-5.png",
+    "drawings/draw-6.png"
+   ],
+   "tag": "kind-zh"
+  },
+  {
+   "q": "鸟的照片",
+   "expect": [
+    "camera/IMG_5101.jpg",
+    "camera/IMG_5102.jpg",
+    "camera/IMG_5103.jpg",
+    "camera/IMG_5104.jpg",
+    "drawings/draw-1.png",
+    "drawings/draw-5.png",
+    "drawings/draw-6.png"
+   ],
+   "tag": "kind-zh"
+  },
+  {
+   "q": "有鸟的图",
+   "expect": [
+    "camera/IMG_5101.jpg",
+    "camera/IMG_5102.jpg",
+    "camera/IMG_5103.jpg",
+    "camera/IMG_5104.jpg",
+    "drawings/draw-1.png",
+    "drawings/draw-5.png",
+    "drawings/draw-6.png"
+   ],
+   "tag": "kind-zh"
+  },
+  {
+   "q": "bird",
+   "expect": [
+    "camera/IMG_5101.jpg",
+    "camera/IMG_5102.jpg",
+    "camera/IMG_5103.jpg",
+    "camera/IMG_5104.jpg",
+    "drawings/draw-1.png",
+    "drawings/draw-5.png",
+    "drawings/draw-6.png"
+   ],
+   "tag": "kind-en"
+  },
+  {
+   "q": "birds",
+   "expect": [
+    "camera/IMG_5101.jpg",
+    "camera/IMG_5102.jpg",
+    "camera/IMG_5103.jpg",
+    "camera/IMG_5104.jpg",
+    "drawings/draw-1.png",
+    "drawings/draw-5.png",
+    "drawings/draw-6.png"
+   ],
+   "tag": "kind-en"
+  },
+  {
+   "q": "花",
+   "expect": [
+    "camera/IMG_5106.jpg",
+    "camera/IMG_5107.jpg",
+    "camera/IMG_5108.jpg",
+    "camera/IMG_5109.jpg",
+    "camera/IMG_5110.jpg",
+    "camera/IMG_5111.jpg",
+    "camera/IMG_5112.jpg",
+    "camera/IMG_5113.jpg",
+    "camera/IMG_5114.jpg"
+   ],
+   "tag": "kind-zh"
+  },
+  {
+   "q": "花的照片",
+   "expect": [
+    "camera/IMG_5106.jpg",
+    "camera/IMG_5107.jpg",
+    "camera/IMG_5108.jpg",
+    "camera/IMG_5109.jpg",
+    "camera/IMG_5110.jpg",
+    "camera/IMG_5111.jpg",
+    "camera/IMG_5112.jpg",
+    "camera/IMG_5113.jpg",
+    "camera/IMG_5114.jpg"
+   ],
+   "tag": "kind-zh"
+  },
+  {
+   "q": "flower",
+   "expect": [
+    "camera/IMG_5106.jpg",
+    "camera/IMG_5107.jpg",
+    "camera/IMG_5108.jpg",
+    "camera/IMG_5109.jpg",
+    "camera/IMG_5110.jpg",
+    "camera/IMG_5111.jpg",
+    "camera/IMG_5112.jpg",
+    "camera/IMG_5113.jpg",
+    "camera/IMG_5114.jpg"
+   ],
+   "tag": "kind-en"
+  },
+  {
+   "q": "flowers",
+   "expect": [
+    "camera/IMG_5106.jpg",
+    "camera/IMG_5107.jpg",
+    "camera/IMG_5108.jpg",
+    "camera/IMG_5109.jpg",
+    "camera/IMG_5110.jpg",
+    "camera/IMG_5111.jpg",
+    "camera/IMG_5112.jpg",
+    "camera/IMG_5113.jpg",
+    "camera/IMG_5114.jpg"
+   ],
+   "tag": "kind-en"
+  },
+  {
+   "q": "球",
+   "expect": [
+    "camera/IMG_5134.jpg",
+    "camera/IMG_5135.jpg",
+    "camera/IMG_5136.jpg",
+    "camera/IMG_5137.jpg",
+    "camera/IMG_5138.jpg",
+    "camera/IMG_5139.jpg",
+    "camera/IMG_5141.jpg",
+    "camera/IMG_5143.jpg"
+   ],
+   "tag": "kind-zh"
+  },
+  {
+   "q": "球类",
+   "expect": [
+    "camera/IMG_5134.jpg",
+    "camera/IMG_5135.jpg",
+    "camera/IMG_5136.jpg",
+    "camera/IMG_5137.jpg",
+    "camera/IMG_5138.jpg",
+    "camera/IMG_5139.jpg",
+    "camera/IMG_5141.jpg",
+    "camera/IMG_5143.jpg"
+   ],
+   "tag": "kind-zh"
+  },
+  {
+   "q": "ball",
+   "expect": [
+    "camera/IMG_5134.jpg",
+    "camera/IMG_5135.jpg",
+    "camera/IMG_5136.jpg",
+    "camera/IMG_5137.jpg",
+    "camera/IMG_5138.jpg",
+    "camera/IMG_5139.jpg",
+    "camera/IMG_5141.jpg",
+    "camera/IMG_5143.jpg"
+   ],
+   "tag": "kind-en"
+  },
+  {
+   "q": "乐器",
+   "expect": [
+    "camera/IMG_5121.jpg",
+    "camera/IMG_5122.jpg",
+    "camera/IMG_5123.jpg",
+    "camera/IMG_5125.jpg"
+   ],
+   "tag": "kind-zh"
+  },
+  {
+   "q": "musical instrument",
+   "expect": [
+    "camera/IMG_5121.jpg",
+    "camera/IMG_5122.jpg",
+    "camera/IMG_5123.jpg",
+    "camera/IMG_5125.jpg"
+   ],
+   "tag": "kind-en"
+  },
+  {
+   "q": "动物",
+   "expect": [
+    "camera/IMG_5101.jpg",
+    "camera/IMG_5102.jpg",
+    "camera/IMG_5103.jpg",
+    "camera/IMG_5104.jpg",
+    "camera/IMG_5105.jpg",
+    "drawings/draw-1.png",
+    "drawings/draw-3.png",
+    "drawings/draw-5.png",
+    "drawings/draw-6.png"
+   ],
+   "tag": "kind-zh"
+  },
+  {
+   "q": "animal",
+   "expect": [
+    "camera/IMG_5101.jpg",
+    "camera/IMG_5102.jpg",
+    "camera/IMG_5103.jpg",
+    "camera/IMG_5104.jpg",
+    "camera/IMG_5105.jpg",
+    "drawings/draw-1.png",
+    "drawings/draw-3.png",
+    "drawings/draw-5.png",
+    "drawings/draw-6.png"
+   ],
+   "tag": "kind-en"
+  },
+  {
+   "q": "老鹰",
+   "expect": [
+    "camera/IMG_5101.jpg"
+   ],
+   "tag": "one-zh"
+  },
+  {
+   "q": "猫头鹰",
+   "expect": [
+    "camera/IMG_5102.jpg"
+   ],
+   "tag": "one-zh"
+  },
+  {
+   "q": "鹦鹉",
+   "expect": [
+    "camera/IMG_5103.jpg"
+   ],
+   "tag": "one-zh"
+  },
+  {
+   "q": "企鹅",
+   "expect": [
+    "camera/IMG_5104.jpg"
+   ],
+   "tag": "one-zh"
+  },
+  {
+   "q": "斑马",
+   "expect": [
+    "camera/IMG_5105.jpg"
+   ],
+   "tag": "one-zh"
+  },
+  {
+   "q": "向日葵",
+   "expect": [
+    "camera/IMG_5112.jpg"
+   ],
+   "tag": "one-zh"
+  },
+  {
+   "q": "玫瑰",
+   "expect": [
+    "camera/IMG_5111.jpg",
+    "camera/IMG_5113.jpg"
+   ],
+   "tag": "one-zh"
+  },
+  {
+   "q": "荷花",
+   "expect": [
+    "camera/IMG_5109.jpg"
+   ],
+   "tag": "one-zh"
+  },
+  {
+   "q": "蒲公英",
+   "expect": [
+    "camera/IMG_5107.jpg"
+   ],
+   "tag": "one-zh"
+  },
+  {
+   "q": "鼓",
+   "expect": [
+    "camera/IMG_5121.jpg"
+   ],
+   "tag": "one-zh"
+  },
+  {
+   "q": "吉他",
+   "expect": [
+    "camera/IMG_5122.jpg"
+   ],
+   "tag": "one-zh"
+  },
+  {
+   "q": "钢琴",
+   "expect": [
+    "camera/IMG_5123.jpg"
+   ],
+   "tag": "one-zh"
+  },
+  {
+   "q": "唱片机",
+   "expect": [
+    "camera/IMG_5124.jpg"
+   ],
+   "tag": "one-zh"
+  },
+  {
+   "q": "小提琴",
+   "expect": [
+    "camera/IMG_5125.jpg"
+   ],
+   "tag": "one-zh"
+  },
+  {
+   "q": "台球",
+   "expect": [
+    "camera/IMG_5134.jpg"
+   ],
+   "tag": "one-zh"
+  },
+  {
+   "q": "棒球",
+   "expect": [
+    "camera/IMG_5135.jpg"
+   ],
+   "tag": "one-zh"
+  },
+  {
+   "q": "篮球",
+   "expect": [
+    "camera/IMG_5136.jpg"
+   ],
+   "tag": "one-zh"
+  },
+  {
+   "q": "保龄球",
+   "expect": [
+    "camera/IMG_5137.jpg"
+   ],
+   "tag": "one-zh"
+  },
+  {
+   "q": "橄榄球",
+   "expect": [
+    "camera/IMG_5138.jpg"
+   ],
+   "tag": "one-zh"
+  },
+  {
+   "q": "高尔夫球",
+   "expect": [
+    "camera/IMG_5139.jpg"
+   ],
+   "tag": "one-zh"
+  },
+  {
+   "q": "足球",
+   "expect": [
+    "camera/IMG_5141.jpg"
+   ],
+   "tag": "one-zh"
+  },
+  {
+   "q": "网球",
+   "expect": [
+    "camera/IMG_5143.jpg"
+   ],
+   "tag": "one-zh"
+  },
+  {
+   "q": "射箭靶",
+   "expect": [
+    "camera/IMG_5142.jpg"
+   ],
+   "tag": "one-zh"
+  },
+  {
+   "q": "仙人掌",
+   "expect": [
+    "camera/IMG_5126.jpg"
+   ],
+   "tag": "one-zh"
+  },
+  {
+   "q": "地球",
+   "expect": [
+    "camera/IMG_5127.jpg"
+   ],
+   "tag": "one-zh"
+  },
+  {
+   "q": "叶子",
+   "expect": [
+    "camera/IMG_5128.jpg"
+   ],
+   "tag": "one-zh"
+  },
+  {
+   "q": "闪电",
+   "expect": [
+    "camera/IMG_5129.jpg"
+   ],
+   "tag": "one-zh"
+  },
+  {
+   "q": "鸟窝",
+   "expect": [
+    "camera/IMG_5130.jpg"
+   ],
+   "tag": "one-zh"
+  },
+  {
+   "q": "雪花",
+   "expect": [
+    "camera/IMG_5132.jpg"
+   ],
+   "tag": "one-zh"
+  },
+  {
+   "q": "姜饼人",
+   "expect": [
+    "camera/IMG_5117.jpg"
+   ],
+   "tag": "one-zh"
+  },
+  {
+   "q": "奖牌",
+   "expect": [
+    "camera/IMG_5118.jpg"
+   ],
+   "tag": "one-zh"
+  },
+  {
+   "q": "嘴唇",
+   "expect": [
+    "camera/IMG_5119.jpg"
+   ],
+   "tag": "one-zh"
+  },
+  {
+   "q": "太极",
+   "expect": [
+    "camera/IMG_5120.jpg"
+   ],
+   "tag": "one-zh"
+  },
+  {
+   "q": "鱼",
+   "expect": [
+    "drawings/draw-3.png"
+   ],
+   "tag": "one-zh"
+  },
+  {
+   "q": "汽车",
+   "expect": [
+    "drawings/draw-2.png"
+   ],
+   "tag": "one-zh"
+  },
+  {
+   "q": "房子",
+   "expect": [
+    "drawings/draw-4.png"
+   ],
+   "tag": "one-zh"
+  },
+  {
+   "q": "eagle",
+   "expect": [
+    "camera/IMG_5101.jpg"
+   ],
+   "tag": "one-en"
+  },
+  {
+   "q": "owl",
+   "expect": [
+    "camera/IMG_5102.jpg"
+   ],
+   "tag": "one-en"
+  },
+  {
+   "q": "penguin",
+   "expect": [
+    "camera/IMG_5104.jpg"
+   ],
+   "tag": "one-en"
+  },
+  {
+   "q": "sunflower",
+   "expect": [
+    "camera/IMG_5112.jpg"
+   ],
+   "tag": "one-en"
+  },
+  {
+   "q": "guitar",
+   "expect": [
+    "camera/IMG_5122.jpg"
+   ],
+   "tag": "one-en"
+  },
+  {
+   "q": "basketball",
+   "expect": [
+    "camera/IMG_5136.jpg"
+   ],
+   "tag": "one-en"
+  },
+  {
+   "q": "lightning",
+   "expect": [
+    "camera/IMG_5129.jpg"
+   ],
+   "tag": "one-en"
+  },
+  {
+   "q": "fish",
+   "expect": [
+    "drawings/draw-3.png"
+   ],
+   "tag": "one-en"
+  },
+  {
+   "q": "car",
+   "expect": [
+    "drawings/draw-2.png"
+   ],
+   "tag": "one-en"
+  },
+  {
+   "q": "house",
+   "expect": [
+    "drawings/draw-4.png"
+   ],
+   "tag": "one-en"
+  },
+  {
+   "q": "猫",
+   "expect": [],
+   "tag": "none-zh"
+  },
+  {
+   "q": "狗",
+   "expect": [],
+   "tag": "none-zh"
+  },
+  {
+   "q": "马",
+   "expect": [],
+   "tag": "none-zh"
+  },
+  {
+   "q": "蝴蝶",
+   "expect": [],
+   "tag": "none-zh"
+  },
+  {
+   "q": "树",
+   "expect": [],
+   "tag": "none-zh"
+  },
+  {
+   "q": "飞机",
+   "expect": [],
+   "tag": "none-zh"
+  },
+  {
+   "q": "自行车",
+   "expect": [],
+   "tag": "none-zh"
+  },
+  {
+   "q": "山",
+   "expect": [],
+   "tag": "none-zh"
+  },
+  {
+   "q": "船",
+   "expect": [],
+   "tag": "none-zh"
+  },
+  {
+   "q": "蛇",
+   "expect": [],
+   "tag": "none-zh"
+  },
+  {
+   "q": "cat",
+   "expect": [],
+   "tag": "none-en"
+  },
+  {
+   "q": "dog",
+   "expect": [],
+   "tag": "none-en"
+  },
+  {
+   "q": "airplane",
+   "expect": [],
+   "tag": "none-en"
+  },
+  {
+   "q": "mountain",
+   "expect": [],
+   "tag": "none-en"
+  },
+  {
+   "q": "bicycle",
+   "expect": [],
+   "tag": "none-en"
+  }
+ ]
+}

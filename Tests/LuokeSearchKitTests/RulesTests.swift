@@ -75,6 +75,10 @@ struct RulesTests {
         let skip = { (path: String) in Rules.skipReason(folder: URL(fileURLWithPath: path), home: home, excluded: [home + "/Old"]) }
         #expect(skip(home + "/.ssh") != nil)
         #expect(skip(home + "/Library") != nil)
+        #expect(skip(home + "/Music") == "~/Music")
+        #expect(skip(home + "/Movies/TV") == "~/Movies/TV")
+        #expect(skip(home + "/Movies") == nil)
+        #expect(skip(home + "/Documents/Movies/TV") == nil)
         #expect(skip(home + "/Code/app/node_modules") != nil)
         #expect(skip(home + "/Media/cache.noindex") != nil)
         #expect(skip(home + "/Old/2019") != nil)

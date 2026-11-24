@@ -28,7 +28,8 @@ public struct SearchOptions: Sendable {
 /// Finds items for a query: by words (FTS5, with the trigram table for Chinese and Japanese) and, when the query has
 /// a vector from luoke-core, by meaning, on one scale (digup's fusion, which beat reciprocal-rank fusion on its evals):
 /// - an item qualifies by standing out in meaning (z ≥ `zGate`, `VectorMatrix.meaning`, and close enough in plain
-///   cosine, `cosineFloor`) or by holding at least half of the query's words;
+///   cosine, `cosineFloor`), as a picture nearly as close as one that clearly does (`companions`), or by holding at
+///   least half of the query's words;
 /// - it scores its meaning z, plus 2 × (share of the words)^1.5, plus a little for words in its name and for ranking
 ///   high on them, plus 1 when it's the kind the query names. One common word can't beat a strong meaning match; all
 ///   of an exact lookup's words usually do;
@@ -185,6 +186,10 @@ public final class Searcher {
             }
         }
 
+        // Pictures of one kind are found together: when one stands out clearly ("鸟": the eagle), the others about as
+        // close to the question (the owl, the penguin) come too, though each stands out less (`companions`).
+        let companions = cutsWeakHits ? Self.companions(best, cosines, floor: floor) : []
+
         // The share counts the required terms only; optional ones (`Query.Term.optional`: characters the tokenizer
         // left alone, joined) add a little each when found, and can't make an item qualify on their own (review
         // B-04). A query of optional terms only counts them all.
@@ -193,7 +198,7 @@ public final class Searcher {
         let (meaningWeight, wordWeight) = query.isLookup ? (0.5, Self.wordWeight * 2) : (1.0, Self.wordWeight)
         var ids = Set(candidates.keys)
         let gate = query.kindHints.isEmpty ? Self.zGate : Self.kindGate
-        for (item, value) in best where value.z >= gate { ids.insert(item) }
+        for (item, value) in best where value.z >= gate || companions.contains(item) { ids.insert(item) }
         let items = try itemInfo(Array(ids))
         var scored: [(item: Int64, score: Double, from: ItemSource)] = []
         var shares: [Int64: Double] = [:]
@@ -208,6 +213,7 @@ public final class Searcher {
             let optionalBonus = required.isEmpty ? 0 : min(0.3, 0.1 * Double(candidate.terms.count - foundRequired))
             let z = best[id]?.z ?? 0
             guard share >= Self.minimumShare || (z >= meaningGate(item.kind, query) && (cosines[id] ?? 0) >= floor)
+                    || companions.contains(id)
             else { continue }
             shares[id] = share
             nameShares[id] = Self.nameShare(query, found: candidate.nameTerms, required: required, item: item)
@@ -352,6 +358,33 @@ public final class Searcher {
         try store.db.query("SELECT DISTINCT item FROM segments WHERE vec IS NOT NULL AND item IN (" + marks + ")",
                            items.map { .int($0) }) { found.insert($0.int(0)) }
         return found
+    }
+
+    /// A picture whose closeness doesn't stand out on its own (z under `zGate`) qualifies as company when another
+    /// picture does stand out, clearly (z ≥ `zGate`, cosine ≥ `leaderCosine`), and it's nearly as close (within
+    /// `companyMargin` in cosine, z ≥ `companyZ`, above the floor). Each member of a kind ("鸟": seven birds) lifts
+    /// the mean and spread the others are measured against, so in one-word Chinese questions only one or two cleared
+    /// two deviations, though the model put all seven first. Measured 2026-11-23 (`evals/README.md`「一类图」): on
+    /// `evals/categories.json` the Chinese kind questions' recall@10 0.52 → 0.71, 15 more right results and 4 more
+    /// wrong; the zh sets and the 176 questions the floor was chosen on are unchanged, no-answer questions included.
+    static let leaderCosine = 0.68
+    static let companyMargin = 0.04
+    static let companyZ = 1.0
+
+    static func companions(_ best: [Int64: (z: Double, segment: Int64, modality: String)], _ cosines: [Int64: Double],
+                           floor: Double) -> Set<Int64> {
+        guard floor > -.infinity else { return [] }   // measured in one vector space only, as the floor
+        let pictures = best.filter { $0.value.modality == "image" }
+        let leader = pictures.compactMap { item, value -> Double? in
+            guard value.z >= zGate, let cosine = cosines[item], cosine >= leaderCosine else { return nil }
+            return cosine
+        }.max()
+        guard let leader else { return [] }
+        return Set(pictures.compactMap { item, value -> Int64? in
+            guard value.z < zGate, value.z >= companyZ, let cosine = cosines[item], cosine >= floor,
+                  cosine >= leader - companyMargin else { return nil }
+            return item
+        })
     }
 
     /// The z an item of this kind needs to qualify on meaning for this query. Without the cut, as before it: any

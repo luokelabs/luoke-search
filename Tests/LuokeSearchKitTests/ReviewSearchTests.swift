@@ -60,8 +60,19 @@ struct ReviewSearchTests {
     func countingForPlans() throws {
         let scratch = try Scratch()
         for index in 0..<600 { try scratch.write("tree/d\(index / 50)/f\(index).bin", "x") }   // nothing to read
-        let (count, more) = SearchService.countFiles(scratch.path + "/tree", until: Date.distantPast)
+        let (count, more) = SearchService.countFiles(scratch.path + "/tree", home: scratch.path, skipping: [],
+                                                     until: Date.distantPast)
         #expect(count == 0 && more)   // the clock is looked at though no file counts
+        // What a walk wouldn't go into isn't counted or listed: the TV app's library, developer and skipped folders.
+        for path in ["Movies/假期.txt", "Movies/TV/剧集说明.txt", "Movies/剪辑/node_modules/说明.txt", "Movies/旧的/a.txt"] {
+            try scratch.write(path, "一段话")
+        }
+        let movies = SearchService.countFiles(scratch.path + "/Movies", home: scratch.path,
+                                              skipping: [scratch.path + "/Movies/旧的"], until: Date.distantFuture)
+        #expect(movies.0 == 1 && !movies.more)
+        // Chosen itself, the TV folder is counted.
+        #expect(SearchService.countFiles(scratch.path + "/Movies/TV", home: scratch.path, skipping: [],
+                                         until: Date.distantFuture).0 == 1)
         #expect(SearchService.isProtected("/home/x/Documents/工作", home: "/home/x"))
         #expect(SearchService.isProtected("/Volumes/盘", home: "/home/x"))
         #expect(!SearchService.isProtected("/home/x/Projects", home: "/home/x"))

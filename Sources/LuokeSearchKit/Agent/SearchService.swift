@@ -217,9 +217,17 @@ public final class SearchService: @unchecked Sendable {
     public let photos: PhotoSource?
     /// How long a search waits for its question's vector (`meaningTimeout`; shorter in tests).
     var meaningWait = SearchService.meaningTimeout
+    /// How long when luoke-core says the model is still loading (`meaningLoadingTimeout`; shorter in tests).
+    var meaningLoadingWait = SearchService.meaningLoadingTimeout
     /// The window gives each source 10 seconds (§1b, luoke-agent#3), the search itself and the way back included:
     /// half of it for the vector, then words only, saying so. Warm, a question's vector takes about 0.1 s.
     static let meaningTimeout: TimeInterval = 5
+    /// A model stopped after being idle takes 5–7 s to load again (measured 2026-11-20 and 11-23 on a 36 GB Mac): with
+    /// only 5 s, the first search after a while went by words only and found nothing for a question meant, not
+    /// spelled out. luoke-core says to ask again in 2 s while loading, and an ask is made only when the whole pause
+    /// fits: 8.5 lets the ask at 8 s happen (a model ready in up to 8 s is waited for); not ready then, words only at
+    /// once. Still inside the window's 10 s, with about 2 s left for the search and the way back.
+    static let meaningLoadingTimeout: TimeInterval = 8.5
     /// Thumbnails being drawn at most at once, reads of them in hand at most (`thumbsInHand`), and how long one may
     /// wait for a slot and then take to draw (`thumbTimeout`; shorter in tests).
     let thumbSlots = DispatchSemaphore(value: 2)
@@ -253,12 +261,33 @@ public final class SearchService: @unchecked Sendable {
     public func search(_ text: String, options: SearchOptions) throws -> SearchAnswer {
         let started = Date()
         // No words (only a time): nothing to ask luoke-core for.
-        let (meaning, note) = Searcher.isBlank(text) ? (nil, nil) : QueryMeaning.make(text, hub: hub, within: meaningWait)
+        let (meaning, note) = Searcher.isBlank(text) ? (nil, nil)
+            : QueryMeaning.make(text, hub: hub, within: meaningWait, loading: meaningLoadingWait)
         return try searchLock.withLock {
             lastSearch = Date()
             return try searcher.search(text, options: visible(options), meaning: meaning, meaningNote: note, started: started)
         }
     }
+
+    /// The search page was opened (its data read): a search is likely in the next few seconds, so luoke-core is asked to
+    /// have the model ready (`Hub.warmup`): a model stopped after being idle loads while the user types. At most once
+    /// every `warmEvery` seconds, in the background; reading the page never waits for it, and a refusal changes nothing.
+    public func warmMeaning(now: Date = Date()) {
+        guard let hub else { return }
+        let due = warmLock.withLock { () -> Bool in
+            if let last = warmedAt, now.timeIntervalSince(last) < Self.warmEvery { return false }
+            warmedAt = now
+            return true
+        }
+        guard due else { return }
+        DispatchQueue.global(qos: .userInitiated).async { _ = try? hub.warmup() }
+    }
+
+    /// Not asked again sooner: luoke-core keeps an idle model 10 minutes, and the page is read again every few seconds
+    /// while a folder is being picked.
+    static let warmEvery: TimeInterval = 60
+    private let warmLock = NSLock()
+    private var warmedAt: Date?
 
     /// What else is like the result `id` (`Searcher.similar`); nil when there's no such item any more.
     public func similar(_ id: String, options: SearchOptions) throws -> SearchAnswer? {
@@ -380,7 +409,7 @@ public final class SearchService: @unchecked Sendable {
             case .denied?:
                 throw ToolFailure("failed", "\(LuokeSearch.holder)没有读照片图库的权限（系统设置 › 隐私与安全性 › 照片）：到「照片」里按拍摄日期找。")
             case .notAsked?:
-                throw ToolFailure("failed", "还没允许\(LuokeSearch.holder)读照片图库（在螺壳的「设置 · 权限」里允许）：到「照片」里按拍摄日期找。")
+                throw ToolFailure("failed", "还没允许\(LuokeSearch.holder)读照片图库（在螺壳的「设置 · 隐私与权限」里允许）：到「照片」里按拍摄日期找。")
             default:
                 throw ToolFailure("failed", "这里读不了照片图库：在螺壳里打开，或到「照片」里按拍摄日期找。")
             }
@@ -612,7 +641,7 @@ public final class SearchService: @unchecked Sendable {
             if Self.isProtected(folder, home: home) {
                 lines.append(PlanLine("搜「\(display(folder))」：第一遍在后台慢慢读（macOS 会先问你让不让读）", path: folder))
             } else {
-                let (count, more) = Self.countFiles(folder, until: deadline)
+                let (count, more) = Self.countFiles(folder, home: home, skipping: settings.skipFolders, until: deadline)
                 lines.append(PlanLine("搜「\(display(folder))」：\(more ? "至少 " : "大约 ")\(count) 个文件，第一遍在后台慢慢读",
                                       path: folder))
             }
@@ -848,8 +877,10 @@ public final class SearchService: @unchecked Sendable {
     }
 
     /// Files luoke-search would read under `folder`, counted until `deadline`: the clock is looked at every 200
-    /// entries walked, files or not (a big tree with nothing to read stops in time too).
-    static func countFiles(_ folder: String, until deadline: Date) -> (Int, more: Bool) {
+    /// entries walked, files or not (a big tree with nothing to read stops in time too). What a walk wouldn't go
+    /// into isn't listed either (`Rules.skipReason`): counting ~/Movies would otherwise list the TV app's library and
+    /// make macOS ask for Media & Apple Music access.
+    static func countFiles(_ folder: String, home: String, skipping: [String], until deadline: Date) -> (Int, more: Bool) {
         guard let walk = FileManager.default.enumerator(at: URL(fileURLWithPath: folder), includingPropertiesForKeys: nil,
                                                         options: [.skipsHiddenFiles, .skipsPackageDescendants]) else {
             return (0, false)
@@ -857,7 +888,11 @@ public final class SearchService: @unchecked Sendable {
         var count = 0, walked = 0
         for case let url as URL in walk {
             walked += 1
-            if Rules.kind(of: url) != nil { count += 1 }
+            if Rules.skipReason(folder: url, home: home, excluded: skipping) != nil {
+                walk.skipDescendants()
+            } else if Rules.kind(of: url) != nil {
+                count += 1
+            }
             if walked % 200 == 0, Date() > deadline { return (count, true) }
         }
         return (count, false)
@@ -1009,7 +1044,7 @@ public final class SearchService: @unchecked Sendable {
                 "deadline": NSNull(), "expires": NSNull(), "created": now, "why_now": "不允许的话，照片图库里的照片和视频搜不到",
                 "title": refused ? "螺壳搜索读不了「照片」" : "螺壳搜索要你允许读「照片」",
                 "summary": refused ? "要在 系统设置 › 隐私与安全性 › 照片 里允许\(LuokeSearch.holder)读取照片图库。"
-                    : "你让螺壳搜索也搜照片图库。要在螺壳的「设置 · 权限」里允许读照片。",
+                    : "你让螺壳搜索也搜照片图库。要在螺壳的「设置 · 隐私与权限」里允许读照片。",
                 "card": refused ? Cards.needsAccess("照片", pane: "photos", surfaceID: surface, dismiss: true)
                     : Cards.askForPhotos(surfaceID: surface),
                 "data": ["type": "needs-access", "what": "photos", "pane": "photos", "refused": refused] as [String: Any],

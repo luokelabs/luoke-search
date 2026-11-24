@@ -629,7 +629,7 @@ public final class Resident: @unchecked Sendable {
     /// Changes never worth waking for: inside packages (the Photos library's database, apps), developer folders,
     /// `.noindex` folders, the user's skipped folders (review A-07); and, below the root a path belongs to, any folder
     /// a walk wouldn't go into (`Rules.skipReason`): with the whole home folder watched, ~/Library's caches and app
-    /// data, ~/Music, tools' folders change all the time and would keep the first pass yielding.
+    /// data, ~/Music, ~/Movies/TV, tools' folders change all the time and would keep the first pass yielding.
     static func ignored(skipping: [String], roots: [String] = [], home: String = NSHomeDirectory()) -> (String) -> Bool {
         let skipped = skipping.map(Crawler.canonical)
         let roots = roots.map(Crawler.canonical)

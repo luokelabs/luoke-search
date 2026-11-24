@@ -19,6 +19,9 @@ extension ReadsPictures {
                 ("工作资料/报价.md", "团队版每人每月 18 元"),
                 ("Music/歌词.txt", "曲库里的歌词"),
                 ("Music/Library/song.mp3", "not really"),
+                ("Movies/假期.txt", "海边的旅行计划"),
+                ("Movies/TV/剧集说明.txt", "视频 App 资料库里的"),
+                ("Documents/Movies/TV/节目单.txt", "自己存的节目单"),
                 ("miniconda3/pkgs/readme.txt", "conda docs"),
                 ("anaconda3/readme.txt", "conda docs"),
                 ("Applications/某个工具/说明.txt", "tool docs"),
@@ -57,7 +60,7 @@ extension ReadsPictures {
             #expect(Settings.searchable(home + "/Library/Mobile Documents/com~apple~CloudDocs", home: home))
         }
 
-        @Test("A walk of the home folder leaves out Music, tools' folders and virtual machines; iCloud Drive is its own")
+        @Test("A walk of the home folder leaves out Music, the TV app's library, tools' folders and virtual machines; iCloud Drive is its own")
         func whatTheHomeWalkLeavesOut() throws {
             let scratch = try Scratch()
             let home = try Self.home(scratch)
@@ -65,15 +68,20 @@ extension ReadsPictures {
             let found = Set(walk.files.map { String($0.path.dropFirst(home.count + 1)) })
             #expect(found == [
                 "Desktop/会议纪要.txt", "Documents/Music/乐理笔记.txt", "Documents/go/围棋.txt", "工作资料/报价.md",
+                "Movies/假期.txt", "Documents/Movies/TV/节目单.txt",
                 "Library/Mobile Documents/com~apple~CloudDocs/云笔记.txt",
                 "Library/Mobile Documents/com~apple~Pages/Documents/方案.txt",
             ])
             #expect(walk.skipped["~/Music"] == 1)
+            #expect(walk.skipped["~/Movies/TV"] == 1)
             #expect(walk.skipped["tool folder"] == 6)
             #expect((walk.skipped["virtual machine"] ?? 0) + (walk.skipped["package"] ?? 0) >= 1)
             // Chosen itself, the Music folder is searched.
             let music = Crawler(home: home).walk([home + "/Music"])
             #expect(music.files.map { ($0.path as NSString).lastPathComponent }.contains("歌词.txt"))
+            // So is the TV folder, chosen itself.
+            let tv = Crawler(home: home).walk([home + "/Movies/TV"])
+            #expect(tv.files.map { ($0.path as NSString).lastPathComponent } == ["剧集说明.txt"])
         }
 
         @Test("What changes later under the home folder follows the same rules")
@@ -81,7 +89,8 @@ extension ReadsPictures {
             let scratch = try Scratch()
             let home = try Self.home(scratch)
             let changed = Crawler(home: home).walk([home + "/Music/歌词.txt", home + "/go/pkg/readme.md",
-                                                    home + "/Desktop/会议纪要.txt"], under: home)
+                                                    home + "/Movies/TV/剧集说明.txt", home + "/Desktop/会议纪要.txt"],
+                                                   under: home)
             #expect(changed.files.map(\.path) == [home + "/Desktop/会议纪要.txt"])
         }
 
@@ -295,15 +304,17 @@ extension ReadsPictures {
             #expect(Page.buttons(page, "也搜这块盘").count == Cards.maxDisksShown)
         }
     
-        @Test("The watcher ignores what a walk wouldn't go into: ~/Library's churn, Music, tools; not iCloud Drive")
+        @Test("The watcher ignores what a walk wouldn't go into: ~/Library's churn, Music, the TV library, tools; not iCloud Drive")
         func theWatcherFollowsTheRules() throws {
             let home = "/Users/someone", iCloud = home + "/Library/Mobile Documents"
             let ignored = Resident.ignored(skipping: [home + "/旧项目"], roots: [home, iCloud], home: home)
             for path in [home + "/Library/Caches/com.example/x", home + "/Library", home + "/Music/a.mp3",
+                         home + "/Movies/TV/Media.localized/a.m4v",
                          home + "/miniconda3/pkgs/a.txt", home + "/旧项目/a.txt", home + "/Documents/Win.vmwarevm/a.txt"] {
                 #expect(ignored(path), "\(path)")
             }
-            for path in [home + "/Desktop/a.txt", iCloud + "/com~apple~CloudDocs/a.txt", home + "/Documents/Music/a.txt"] {
+            for path in [home + "/Desktop/a.txt", iCloud + "/com~apple~CloudDocs/a.txt", home + "/Documents/Music/a.txt",
+                         home + "/Movies/a.mov"] {
                 #expect(!ignored(path), "\(path)")
             }
             #expect(FolderWatcher.innermost(iCloud + "/a/b.txt", [home, iCloud]) == iCloud)

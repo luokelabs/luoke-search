@@ -4,7 +4,7 @@ import Security
 public enum LuokeSearch {
     /// The accessory id (luoke-core V1 §8) and the version sent with every request to the hub.
     public static let accessory = "luoke-search"
-    public static let version = "0.1.27"
+    public static let version = "0.1.30"
     public static let bundleID = "ai.luoke.search"
 
     /// Whether this process runs 螺壳搜索.app's code: its bundle says so, or — run through a link placed outside
@@ -218,6 +218,18 @@ public final class Hub: @unchecked Sendable {
     /// Tells luoke-core this is a normal exit, not a crash to restart from.
     public func exiting() throws {
         try check(try send("POST", "/accessory/exiting", body: Data("{}".utf8), extra: headers, timeout: 5))
+    }
+
+    /// Asks luoke-core to have the embedding model ready soon (V1 `POST /warmup`): its worker started if it was stopped
+    /// (idle for a while), so a question typed in the next few seconds gets its vector without waiting for the model to
+    /// load. Whether it was taken (`accepted`); luoke-core may say no (low power, memory pressure), and nothing waits on it.
+    @discardableResult
+    public func warmup(timeout: TimeInterval = 3) throws -> Bool {
+        let body = try JSONSerialization.data(withJSONObject: ["task": task])
+        let response = try send("POST", "/warmup", body: body, extra: headers, timeout: timeout)
+        try check(response)
+        let json = try? JSONSerialization.jsonObject(with: response.body) as? [String: Any]
+        return json?["accepted"] as? Bool == true
     }
 
     // MARK: Embedding

@@ -391,9 +391,13 @@ public struct QueryMeaning: Sendable {
     /// `budget`: at most this many seconds in all (asking for the task's limits, waiting for a model to load, the
     /// vector itself), then keyword search only. Nil: each call has its own timeout, as the command line and the evals
     /// want (a model loading for the first question still counts).
-    public static func make(_ query: String, hub: Hub?, within budget: TimeInterval? = nil) -> (QueryMeaning?, note: String?) {
+    /// `loading`: once luoke-core says the model is still loading, the budget grows to this many seconds from the start
+    /// (a stopped model takes 5–7 s to load again; the first search after a while would otherwise go by words only).
+    public static func make(_ query: String, hub: Hub?, within budget: TimeInterval? = nil,
+                            loading loadingBudget: TimeInterval? = nil) -> (QueryMeaning?, note: String?) {
         guard let hub else { return (nil, "没有连螺壳，只按字词搜") }
-        let deadline = budget.map { Date().addingTimeInterval($0) }
+        let started = Date()
+        var deadline = budget.map { started.addingTimeInterval($0) }
         // What a call may take: `most`, or what is left of the budget; nil when too little is left to ask at all.
         func allowed(_ most: TimeInterval) -> TimeInterval? {
             guard let deadline else { return most }
@@ -414,6 +418,9 @@ public struct QueryMeaning: Sendable {
                 return (QueryMeaning(vector: result.vectors[0], space: result.vectorSpace), nil)
             } catch HubError.refused(let code, _, let retryAfter) where code == "not_ready" && (deadline != nil || tries < 2) {
                 tries += 1
+                if let current = deadline, let loadingBudget {
+                    deadline = max(current, started.addingTimeInterval(loadingBudget))
+                }
                 let pause = min(max(retryAfter ?? 2, 0.25), 3)
                 // Not worth waiting when no time would be left to ask again.
                 guard allowed(.infinity).map({ $0 >= pause + minimumCall }) ?? false else { return (nil, loading) }

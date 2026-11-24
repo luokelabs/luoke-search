@@ -412,6 +412,8 @@ extension ReadsPictures {
             #expect(Self.surface(items.first) == SearchService.photosSurface(number))
             #expect(items.first?["permission"] as? String == "photos" && items.first?["urgency"] as? String == "low")
             #expect((items.first?["title"] as? String)?.contains("要你允许") == true)
+            // The settings page by the name luoke's window gives it (its tabs: 通用, 模型, 隐私与权限).
+            #expect((items.first?["summary"] as? String)?.contains("「设置 · 隐私与权限」") == true)
             let asked = try #require(items.first?["data"] as? [String: Any])
             #expect(asked["type"] as? String == "needs-access" && asked["what"] as? String == "photos"
                     && asked["refused"] as? Bool == false && asked["pane"] as? String == "photos")

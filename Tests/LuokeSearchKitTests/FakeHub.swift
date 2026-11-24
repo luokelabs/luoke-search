@@ -66,6 +66,7 @@ final class FakeHub: @unchecked Sendable {
         get { lock.withLock { _background } }
         set { lock.withLock { _background = newValue } }
     }
+    var warmups: [Request] { requests.filter { $0.method == "POST" && $0.target == "/warmup" } }
     var tasksRequests: Int { requests.filter { $0.method == "GET" && $0.target == "/tasks" }.count }
     var space: String? {
         get { lock.withLock { _space } }
@@ -240,6 +241,9 @@ final class FakeHub: @unchecked Sendable {
                                 ] : [:]) { a, _ in a },
                 ] as [String: Any]]] as [String: Any])
             }
+        }
+        if request.method == "POST", request.target == "/warmup" {
+            return (200, ["accepted": true, "lease_id": "fake", "expires_in": 30])
         }
         guard request.method == "POST", request.target == "/tasks/luoke-search.embed/v1/embed" else {
             return (403, ["code": "unknown_accessory", "message": "no such task", "retry_after": NSNull()])

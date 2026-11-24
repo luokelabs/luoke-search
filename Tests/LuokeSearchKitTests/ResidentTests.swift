@@ -230,7 +230,7 @@ struct ManifestTests {
         #expect(plist["CFBundleShortVersionString"] as? String == LuokeSearch.version)
         let json = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: Self.manifest)) as? [String: Any])
         #expect(json["version"] as? String == LuokeSearch.version)
-        #expect(LuokeSearch.version == "0.1.27")
+        #expect(LuokeSearch.version == "0.1.30")
     }
 
     /// Info.plist names the icon `build_app.sh` makes, from a 1024-pixel square PNG in Resources.

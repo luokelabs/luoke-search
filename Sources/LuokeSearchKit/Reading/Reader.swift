@@ -72,9 +72,9 @@ public enum Reader {
     /// The reading code's version for each kind. Items read by an older version are read again (`IndexStore`), so a
     /// better reader reaches existing indexes without a rebuild. 0: only the name is indexed so far. Documents 2:
     /// worksheets cut at rows, CSV and TSV read as tables (pre-release review, must-fix 4); 3: a sheet's titles above
-    /// its columns' names (10-23).
+    /// its columns' names (10-23). PDFs 2: letters a PDF draws out of order put back in place (`PDFTextOrder`, 11-23).
     public static let versions: [ItemKind: Int] = [
-        .doc: 3, .pdf: 1, .screenshot: 1, .image: 1, .video: 1, .audio: 1, .photo: 1,
+        .doc: 3, .pdf: 2, .screenshot: 1, .image: 1, .video: 1, .audio: 1, .photo: 1,
     ]
 
     public static let maxTextBytes = 32 << 20

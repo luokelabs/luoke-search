@@ -27,7 +27,7 @@ enum PDFReading {
         for index in start..<max(start, end) {
             autoreleasepool {
                 guard let page = document.page(at: index) else { return }
-                let text = TextShapes.tidy(page.string ?? "")
+                let text = TextShapes.tidy(PDFTextOrder.text(page))
                 if weightedLength(text) >= minimumPageText, !garbled(text) {
                     reading.pieces.append(Piece(kind: .page, loc: Double(index + 1), text: text,
                                                 vector: TextShapes.hasWords(text) ? .text : nil))

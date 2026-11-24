@@ -230,6 +230,9 @@ public enum Rules {
         if path == home + "/Library" { return "~/Library" }
         // The Music folder is mostly the music library (11-10); it's searched only when chosen itself.
         if path == home + "/Music" { return "~/Music" }
+        // ~/Movies/TV holds the TV app's library: listing it makes macOS ask for Media & Apple Music access, which
+        // search doesn't need. Searched only when chosen itself, like Music.
+        if path == home + "/Movies/TV" { return "~/Movies/TV" }
         if homeToolFolders.contains(name), path == home + "/" + name { return "tool folder" }
         if virtualMachineExtensions.contains((name as NSString).pathExtension.lowercased()) { return "virtual machine" }
         if excluded.contains(where: { path == $0 || path.hasPrefix($0 + "/") }) { return "excluded folder" }

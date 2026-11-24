@@ -317,9 +317,16 @@ public enum AgentTools {
         server.add(MCPServer.Resource(uri: "outbox", name: "螺壳搜索想告诉你的事") { service.outbox() })
         server.add(MCPServer.Resource(uri: "summary", name: "概况") { service.summary() })
         server.add(MCPServer.Resource(uri: "permissions", name: "权限的状态") { service.permissionStates() })
-        server.add(MCPServer.Resource(uri: "page/" + SearchService.overviewPage, name: "概览") { try service.overview() })
+        server.add(MCPServer.Resource(uri: "page/" + SearchService.overviewPage, name: "概览") {
+            service.warmMeaning()   // the page is open: a search may come next
+            return try service.overview()
+        })
         // The search app page's raw data (top-level ADR 0028): JSON, drawn by the window.
-        server.add(MCPServer.Resource(uri: "data/recent", name: "最近搜过的") { service.recentData() })
+        // Read when the window's search page opens: a search may come next, so the model is asked to be ready.
+        server.add(MCPServer.Resource(uri: "data/recent", name: "最近搜过的") {
+            service.warmMeaning()
+            return service.recentData()
+        })
         server.add(MCPServer.Resource(uri: "data/scope", name: "检索范围") { service.scopeData() })
         server.add(MCPServer.Resource(uri: "data/permissions", name: "文件和照片的开关") { service.permissionsData() })
         server.add(MCPServer.Resource(uri: "data/index", name: "建立索引") { try service.indexData() })

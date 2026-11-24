@@ -315,7 +315,7 @@ struct DocReviewServiceTests {
     }
 
     @Test("#46-6: a photo while reading the library isn't allowed is not called gone, and nothing asks or opens",
-          arguments: [(PhotoAccess.notAsked, true, "设置 · 权限"), (.denied, true, "系统设置"),
+          arguments: [(PhotoAccess.notAsked, true, "设置 · 隐私与权限"), (.denied, true, "系统设置"),
                       (.notAsked, false, "这里读不了"), (.denied, false, "这里读不了")])
     func photoWithoutAccess(_ access: PhotoAccess, resident: Bool, says: String) throws {
         let scratch = try Scratch()
