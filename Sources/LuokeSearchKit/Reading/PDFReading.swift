@@ -11,6 +11,10 @@ enum PDFReading {
     /// character counts 2.75 (digup: a Chinese contract was taken for a scan when characters counted one each).
     static let minimumPageText = 200.0
     static let renderPixels = 1400
+    /// A page read with OCR is drawn this wide (its picture for luoke-core stays `renderPixels`): drawn 1400 px wide, a
+    /// screenshot taking up a third of an A4 page left its 13-px letters about 4 px tall (search#143). Read in tiles
+    /// (`OCR.tileAbove`).
+    static let ocrPixels = 2800
     static let maxPages = 2000
 
     /// From page `from` (1 is the start): a PDF over `Reader.longPDF` pages is read `Reader.pdfStep` pages at a time.
@@ -41,7 +45,7 @@ enum PDFReading {
                 }
                 // A picture of a page: what's printed on it, read with OCR, and the page's look.
                 var words = text
-                if let image = render(page, pixels: renderPixels), let read = try? OCR.text(in: image) {
+                if let image = render(page, pixels: ocrPixels), let read = try? OCR.text(in: image) {
                     words = TextShapes.tidy([text, read].filter { !$0.isEmpty }.joined(separator: "\n"))
                 }
                 reading.pieces.append(Piece(kind: .page, loc: Double(index + 1), text: words, vector: .media))

@@ -27,6 +27,7 @@ final class FakeHub: @unchecked Sendable {
     private var _maxTotalChars = 320_000
     private var stopped = false
     private var _takesMedia = false
+    private var _engine: String?
     private var _imageBudgets = [70, 140, 280, 560, 1120]
     private var _failAudio = false
     private var _failImages: String?
@@ -110,6 +111,11 @@ final class FakeHub: @unchecked Sendable {
     }
 
     /// Takes pictures and sound as luoke-core's multimodal draft says (`image_batch` 8, `audio_batch` 2).
+    /// The engine luoke-core says it runs ("omlx-0.7.2"): in `/tasks`' combo and the answers' model.
+    var engine: String? {
+        get { lock.withLock { _engine } }
+        set { lock.withLock { _engine = newValue } }
+    }
     var takesMedia: Bool {
         get { lock.withLock { _takesMedia } }
         set { lock.withLock { _takesMedia = newValue; _tasksVersion += "+" } }
@@ -234,6 +240,7 @@ final class FakeHub: @unchecked Sendable {
                     "kind": "embed", "main": true, "status": _status, "reason": _reason as Any? ?? NSNull(),
                     "progress": NSNull(),
                     "vector_space": _space as Any? ?? NSNull(),
+                    "combo": _engine.map { $0 + "+embeddinggemma-2" } as Any? ?? NSNull(),
                     "params": (["batch": _batch, "max_tokens": 2048, "max_chars": _maxChars,
                                 "max_total_chars": _maxTotalChars] as [String: Any]).merging(_takesMedia ? [
                                     "image_batch": 8, "image_budgets": _imageBudgets, "audio_batch": 2,
@@ -278,7 +285,7 @@ final class FakeHub: @unchecked Sendable {
             return (413, ["code": "input_too_long", "message": "too long", "retry_after": NSNull()])
         }
         let vectors = zeroVectors ? texts.map { _ in [Float](repeating: 0, count: 768) } : texts.map { Self.vector($0) }
-        return (200, ["vectors": vectors, "dims": 768, "model": "fake",
+        return (200, ["vectors": vectors, "dims": 768, "model": engine.map { $0 + "+embeddinggemma-2" } ?? "fake",
                       "vector_space": embedSpace as Any? ?? NSNull(), "ms": 1])
     }
 
@@ -330,7 +337,7 @@ extension FakeHub {
             vectors.append(Self.vector("text: " + sample))
             errors.append(NSNull())
         }
-        return (200, ["vectors": vectors, "errors": errors, "dims": 768, "model": "fake",
+        return (200, ["vectors": vectors, "errors": errors, "dims": 768, "model": engine.map { $0 + "+embeddinggemma-2" } ?? "fake",
                       "vector_space": embedSpace as Any? ?? NSNull(), "ms": 1])
     }
 }

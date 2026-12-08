@@ -883,6 +883,30 @@ public final class IndexStore {
         }
     }
 
+    /// The engine the pictures' vectors were made with (`Engine`), nil before any was written down.
+    public var imageEngine: String? {
+        get throws { try meta(Self.imageEngineKey) }
+    }
+    static let imageEngineKey = "image_engine"
+
+    /// luoke-core makes vectors with `engine` now: written down, and if it isn't the same engine (versions aside) as
+    /// made the stored pictures' vectors, those are made again, each keeping its old vector until then (sound and text are kept). Returns how many wait again.
+    @discardableResult
+    public func adoptImageEngine(_ engine: String) throws -> Int {
+        try db.transaction {
+            let had = try meta(Self.imageEngineKey)
+            let made = try db.scalarInt("SELECT EXISTS(SELECT 1 FROM segments WHERE modality = 'image' AND vec IS NOT NULL)") == 1
+            if had != engine { try setMeta(Self.imageEngineKey, engine) }
+            guard let before = had ?? (made ? Engine.before : nil), Engine.family(before) != Engine.family(engine) else {
+                return 0
+            }
+            // The old vectors stay until new ones replace them: close enough to search by meaning meanwhile, and a
+            // picture not here now (an unplugged drive, only in iCloud) keeps its own.
+            try db.query("UPDATE segments SET todo = 'media', tries = 0 WHERE modality = 'image' AND vec IS NOT NULL")
+            return db.changes
+        }
+    }
+
     /// The stored vectors, for search. `generation` changes whenever they do (to know when to load them again).
     func loadVectors() throws -> VectorMatrix {
         let matrix = VectorMatrix()

@@ -124,6 +124,60 @@ extension ReadsPictures {
             return Media(scratch, store, try FakeHub())
         }
 
+        /// Another engine decodes JPEG a little differently (luoke-core#199): the pictures' vectors are made again,
+        /// sound and text kept; a new version of the same engine changes nothing.
+        @Test func anotherEngineMakesThePicturesAgain() throws {
+            let media = try library()
+            let (store, fake, hub) = (media.store, media.fake, media.hub)
+            fake.takesMedia = true
+            fake.engine = "omlx-0.7.2"
+            #expect(VectorFiller(store: store, hub: hub).run(wait: false).embeddedMedia == 4)
+            #expect(try store.imageEngine == "omlx-0.7.2")
+            fake.engine = "omlx-0.7.3"
+            let same = VectorFiller(store: store, hub: hub).run(wait: false)
+            #expect(same.engineChanged == 0 && same.embeddedMedia == 0)
+            #expect(try store.imageEngine == "omlx-0.7.3")
+            fake.engine = "luoke-engine-0.1.0"
+            let other = VectorFiller(store: store, hub: hub).run(wait: false)
+            #expect(other.engineChanged == 2)                     // the screenshot and the photo; not the sound
+            #expect(other.embeddedMedia == 2)
+            #expect(try store.counts().waitingForMedia == 0)
+            #expect(try store.imageEngine == "luoke-engine-0.1.0")
+        }
+
+        /// An index from before the engine was written down: its pictures were made with oMLX, the only engine then.
+        @Test func picturesFromBeforeAreTakenForOMLX() throws {
+            for (now, again) in [("omlx-0.7.2", 0), ("luoke-engine-0.1.0", 2)] {
+                let media = try library()
+                let (store, fake, hub) = (media.store, media.fake, media.hub)
+                fake.takesMedia = true
+                #expect(VectorFiller(store: store, hub: hub).run(wait: false).embeddedMedia == 4)
+                #expect(try store.imageEngine == nil)
+                fake.engine = now
+                #expect(VectorFiller(store: store, hub: hub).run(wait: false).engineChanged == again, "\(now)")
+            }
+        }
+
+        /// A new index on any engine has nothing to make again.
+        @Test func aNewIndexJustWritesTheEngineDown() throws {
+            let media = try library()
+            media.fake.takesMedia = true
+            media.fake.engine = "luoke-engine-0.1.0"
+            let report = VectorFiller(store: media.store, hub: media.hub).run(wait: false)
+            #expect(report.engineChanged == 0 && report.embeddedMedia == 4)
+            #expect(try media.store.imageEngine == "luoke-engine-0.1.0")
+        }
+
+        @Test func engineNames() {
+            #expect(Engine.of("omlx-0.7.2+embeddinggemma-2") == "omlx-0.7.2")
+            #expect(Engine.of("fake") == nil)
+            #expect(Engine.of(nil) == nil)
+            #expect(Engine.family("omlx-0.7.2") == "omlx")
+            #expect(Engine.family("luoke-engine-0.1.0") == "luoke-engine")
+            #expect(Engine.family("luoke-engine-v2") == "luoke-engine")
+            #expect(Engine.family("mlx") == "mlx")
+        }
+
         @Test func picturesAndSoundGetVectorsWhenTheHubTakesThem() throws {
             let media = try library()
             let (store, fake, hub) = (media.store, media.fake, media.hub)

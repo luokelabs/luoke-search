@@ -26,6 +26,8 @@ public final class VectorFiller {
         public var stoppedBy: HubError?
         /// Segments that waited again because luoke-core's vector space changed.
         public var spaceChanged = 0
+        /// Pictures that waited again because luoke-core's engine changed (`IndexStore.adoptImageEngine`).
+        public var engineChanged = 0
         /// The most picture and sound inputs (and their bytes) held at once: they're made one at a time and sent a
         /// request's worth at a time (review B-03).
         public var heldAtMost = 0
@@ -131,6 +133,9 @@ public final class VectorFiller {
             }
             if try store.vectorSpace != task.vectorSpace, task.vectorSpace != nil {
                 report.spaceChanged = try store.adoptVectorSpace(task.vectorSpace)
+            }
+            if task.takesImages, let engine = task.engine {
+                report.engineChanged = try store.adoptImageEngine(engine)
             }
         } catch {
             report.stoppedBy = error as? HubError ?? .failed("\(error)")
@@ -310,6 +315,12 @@ public final class VectorFiller {
                     // Made in another space: not stored; the next run starts again in it (review B-19).
                     report.stoppedBy = .failed("luoke-core's vector space changed")
                     return false
+                }
+                // Pictures made by another engine than the stored ones (it changed since `/tasks`, or `/tasks` didn't
+                // say): the others are made again, these kept. Sound doesn't depend on it.
+                if let engine = result.engine, try store.imageEngine != engine,
+                   request.contains(where: { if case .image = $0.input { true } else { false } }) {
+                    report.engineChanged += try store.adoptImageEngine(engine)
                 }
                 var done: [(segment: Int64, vector: [Float])] = []
                 for (made, (vector, error)) in zip(request, zip(result.vectors, result.errors)) {

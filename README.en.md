@@ -15,7 +15,7 @@ Luoke Search is a component of [Luoke](https://github.com/luokelabs/luoke). For 
 
 ## Status
 
-- **Version 0.1.30, first released with Luoke beta 2** (closed beta).
+- **Version 0.1.32, first released with Luoke beta 2** (closed beta).
 - **Requirements**: macOS 26.2 or later. Search by meaning needs Luoke installed (Luoke itself needs a Mac with Apple silicon).
 - Search by meaning for pictures, videos and recordings needs Luoke's model to take pictures and sound; without it they are found by file name and by the text recognized in pictures only.
 - Search by meaning is weak for recordings: questions score noticeably lower against Chinese speech than against the same words as text. See the [evals](evals/README.md) (in Chinese).

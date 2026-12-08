@@ -3,7 +3,7 @@
  "accessory": "luoke-search",
  "bundle_id": "ai.luoke.search",
  "name": "螺壳搜索",
- "version": "0.1.30",
+ "version": "0.1.32",
  "type": "app",
  "entry": [],
  "resident": true,

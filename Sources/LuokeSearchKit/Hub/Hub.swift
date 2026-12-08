@@ -4,7 +4,7 @@ import Security
 public enum LuokeSearch {
     /// The accessory id (luoke-core V1 §8) and the version sent with every request to the hub.
     public static let accessory = "luoke-search"
-    public static let version = "0.1.30"
+    public static let version = "0.1.32"
     public static let bundleID = "ai.luoke.search"
 
     /// Whether this process runs 螺壳搜索.app's code: its bundle says so, or — run through a link placed outside
@@ -47,6 +47,8 @@ public struct HubTask: Sendable, Equatable {
     public var progress: Double?
     /// Identifies the space the vectors are in; compared for equality only, never parsed (luoke-core V1 §2).
     public var vectorSpace: String?
+    /// The engine luoke-core makes vectors with (`Engine.of` its `combo`), nil when it doesn't say.
+    public var engine: String?
     /// Texts per request.
     public var batch = 32
     /// Characters per text, and per request. Over them the hub refuses (`input_too_long`): it doesn't cut.
@@ -177,6 +179,7 @@ public final class Hub: @unchecked Sendable {
         var task = HubTask(status: status, reason: entry["reason"] as? String ?? (status == .unavailable ? said : nil),
                            progress: (entry["progress"] as? NSNumber)?.doubleValue,
                            vectorSpace: entry["vector_space"] as? String ?? params["vector_space"] as? String)
+        task.engine = Engine.of(entry["combo"] as? String)
         if let batch = (params["batch"] as? NSNumber)?.intValue, batch > 0 { task.batch = batch }
         if let chars = (params["max_chars"] as? NSNumber)?.intValue, chars > 0 { task.maxChars = chars }
         if let total = (params["max_total_chars"] as? NSNumber)?.intValue, total > 0 { task.maxTotalChars = total }
@@ -296,6 +299,8 @@ public final class Hub: @unchecked Sendable {
         /// Why each failed input did (`image_unreadable`, `audio_unreadable`, `audio_too_long`, `embed_failed`).
         public let errors: [String?]
         public let vectorSpace: String?
+        /// The engine that made them (`Engine.of` the answer's `model`).
+        public var engine: String?
         public var tasksChanged = false
     }
 
@@ -320,7 +325,7 @@ public final class Hub: @unchecked Sendable {
         var said = errors.count == inputs.count ? errors : Array(repeating: nil, count: inputs.count)
         for index in vectors.indices where vectors[index] == nil && said[index] == nil { said[index] = "embed_failed" }
         return InputVectors(vectors: vectors, errors: said, vectorSpace: json["vector_space"] as? String,
-                            tasksChanged: changed)
+                            engine: Engine.of(json["model"] as? String), tasksChanged: changed)
     }
 
     /// The parameters changed since they were read: forget them, the next `embedTask()` reads them again. Noted
@@ -373,4 +378,30 @@ public final class Hub: @unchecked Sendable {
         default: throw HubError.failed("HTTP \(response.status) \(code)")
         }
     }
+}
+
+/// The engine luoke-core runs, from the `model` (or `combo`) it answers with: the part before "+"
+/// ("omlx-0.7.2+embeddinggemma-2" → "omlx-0.7.2"). Pictures' vectors depend on it: engines decode JPEG differently, so
+/// the same photo's vector moves a little from one to another, though the vector space stays (luoke-core#199, decided
+/// 11-26: rebuild the pictures' vectors when the engine changes; text vectors are the same on both).
+public enum Engine {
+    public static func of(_ model: String?) -> String? {
+        guard let model, let plus = model.firstIndex(of: "+") else { return nil }
+        let engine = String(model[..<plus]).trimmingCharacters(in: .whitespaces)
+        return engine.isEmpty ? nil : engine
+    }
+
+    /// The engine's name without its version ("luoke-engine-0.1.0" → "luoke-engine"): what's compared, so a new
+    /// version of the same engine doesn't make every picture again.
+    public static func family(_ engine: String) -> String {
+        var parts = engine.split(separator: "-", omittingEmptySubsequences: false)
+        while parts.count > 1, let last = parts.last,
+              last.first.map({ $0.isNumber || ($0 == "v" && last.dropFirst().first?.isNumber == true) }) == true {
+            parts.removeLast()
+        }
+        return parts.joined(separator: "-")
+    }
+
+    /// Before luoke-search wrote down which engine made the pictures' vectors (0.1.31), only oMLX made any.
+    public static let before = "omlx"
 }
